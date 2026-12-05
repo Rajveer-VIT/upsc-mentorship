@@ -3,16 +3,15 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Check, Loader2, Lock, MapPin } from 'lucide-react';
+import { Check, Loader2, Lock, UserCheck } from 'lucide-react';
 import { api, ApiError, warmUpApi } from '@/lib/api';
 import { loadRazorpay, openRazorpay, RazorpayResponse } from '@/lib/razorpay';
-import { useCart, cartTotals, deliveryBy } from '@/store/useCart';
+import { useCart, cartTotals } from '@/store/useCart';
 import { PriceSummary } from '@/features/books/components/PriceSummary';
+import { BookCover } from '@/features/books/components/BookCover';
 
-const STATES = ['Andaman and Nicobar Islands','Andhra Pradesh','Arunachal Pradesh','Assam','Bihar','Chandigarh','Chhattisgarh','Dadra and Nagar Haveli and Daman and Diu','Delhi','Goa','Gujarat','Haryana','Himachal Pradesh','Jammu and Kashmir','Jharkhand','Karnataka','Kerala','Ladakh','Lakshadweep','Madhya Pradesh','Maharashtra','Manipur','Meghalaya','Mizoram','Nagaland','Odisha','Puducherry','Punjab','Rajasthan','Sikkim','Tamil Nadu','Telangana','Tripura','Uttar Pradesh','Uttarakhand','West Bengal'];
-
-type Address = { name: string; phone: string; line1: string; line2: string; city: string; state: string; pincode: string };
-const EMPTY: Address = { name: '', phone: '', line1: '', line2: '', city: '', state: '', pincode: '' };
+/** Digital books: only name + mobile are needed. The mobile is stamped on every page of the buyer's PDF. */
+type Details = { name: string; phone: string };
 type Step = 1 | 2 | 3;
 
 interface CreateOrderResult {
@@ -23,14 +22,10 @@ interface CreateOrderResult {
 const inputCls = (err?: string) =>
   `w-full rounded-lg border bg-white px-3.5 py-3 text-sm outline-none focus:ring-2 focus:ring-gold ${err ? 'border-red-400' : 'border-slate-200'}`;
 
-function validate(a: Address) {
-  const e: Partial<Record<keyof Address, string>> = {};
+function validate(a: Details) {
+  const e: Partial<Record<keyof Details, string>> = {};
   if (a.name.trim().length < 3) e.name = 'Enter full name';
   if (!/^[6-9]\d{9}$/.test(a.phone.trim())) e.phone = 'Enter valid 10-digit mobile';
-  if (!/^\d{6}$/.test(a.pincode.trim())) e.pincode = 'Enter 6-digit pincode';
-  if (a.line1.trim().length < 5) e.line1 = 'Enter house no, building, street';
-  if (!a.city.trim()) e.city = 'Enter city';
-  if (!a.state) e.state = 'Select state';
   return e;
 }
 
@@ -39,8 +34,8 @@ export default function CheckoutPage() {
   const { lines, clear } = useCart();
   const [mounted, setMounted] = useState(false);
   const [email, setEmail] = useState('');
-  const [addr, setAddr] = useState<Address>(EMPTY);
-  const [errors, setErrors] = useState<Partial<Record<keyof Address, string>>>({});
+  const [d, setD] = useState<Details>({ name: '', phone: '' });
+  const [errors, setErrors] = useState<Partial<Record<keyof Details, string>>>({});
   const [step, setStep] = useState<Step>(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,33 +44,20 @@ export default function CheckoutPage() {
     setMounted(true);
     warmUpApi();
     if (!localStorage.getItem('user_accessToken')) { router.replace('/login?redirect=/cart/checkout'); return; }
-    api<{ email: string; address: Address }>('/orders/last-address', { auth: 'user' })
-      .then((d) => {
-        setEmail(d.email);
-        const a = { ...EMPTY, ...Object.fromEntries(Object.entries(d.address).map(([k, v]) => [k, v ?? ''])) } as Address;
-        setAddr(a);
-        if (Object.keys(validate(a)).length === 0) setStep(2); // saved address is complete → skip ahead
+    api<{ email: string; address: { name?: string; phone?: string } }>('/orders/last-address', { auth: 'user' })
+      .then((r) => {
+        setEmail(r.email);
+        const v = { name: r.address?.name ?? '', phone: r.address?.phone ?? '' };
+        setD(v);
       })
       .catch((e) => { if (e instanceof ApiError && e.status === 401) router.replace('/login?redirect=/cart/checkout'); });
   }, [router]);
 
   const t = cartTotals(lines);
 
-  // Auto-fill city/state from pincode (India Post public API); silent on failure.
-  const onPincode = async (pin: string) => {
-    setAddr((a) => ({ ...a, pincode: pin }));
-    if (!/^\d{6}$/.test(pin)) return;
-    try {
-      const res = await fetch(`https://api.postalpincode.in/pincode/${pin}`);
-      const data = await res.json();
-      const po = data?.[0]?.PostOffice?.[0];
-      if (po) setAddr((a) => ({ ...a, city: a.city || po.District, state: STATES.find((s) => s.toLowerCase() === String(po.State).toLowerCase()) ?? a.state }));
-    } catch { /* ignore */ }
-  };
-
-  const saveAddress = (e: React.FormEvent) => {
+  const saveDetails = (e: React.FormEvent) => {
     e.preventDefault();
-    const v = validate(addr);
+    const v = validate(d);
     setErrors(v);
     if (Object.keys(v).length === 0) setStep(2);
   };
@@ -88,7 +70,7 @@ export default function CheckoutPage() {
         loadRazorpay(),
         api<CreateOrderResult>('/orders', {
           method: 'POST', auth: 'user',
-          body: JSON.stringify({ items: lines.map((l) => ({ bookId: l.bookId, quantity: l.quantity })), address: addr }),
+          body: JSON.stringify({ items: lines.map((l) => ({ bookId: l.bookId, quantity: 1 })), address: d }),
         }),
       ]);
       if (!ok) throw new Error('Could not load the payment window. Check your internet connection.');
@@ -150,45 +132,30 @@ export default function CheckoutPage() {
     <div className="min-h-screen bg-background pt-28 md:pt-32 pb-20">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 grid lg:grid-cols-3 gap-6 lg:gap-8">
         <div className="lg:col-span-2 space-y-3 min-w-0">
-          {/* 0. Account */}
           <div className="rounded-2xl border border-slate-200 bg-white px-4 sm:px-6 py-4 flex items-center gap-3">
             <span className="flex h-6 w-6 items-center justify-center rounded bg-emerald-100 text-emerald-700"><Check className="w-4 h-4" /></span>
             <div className="min-w-0"><p className="text-sm font-bold uppercase tracking-wider text-slate-500">Login</p><p className="text-sm truncate">{email || '…'}</p></div>
           </div>
 
-          {/* 1. Address */}
+          {/* 1. Licence details */}
           <div className="rounded-2xl border border-slate-200 overflow-hidden">
-            <StepHeader n={1} title="Delivery address" done={step > 1} onChange={() => setStep(1)}
-              summary={<><b>{addr.name}</b>, {addr.line1}{addr.line2 ? `, ${addr.line2}` : ''}, {addr.city}, {addr.state} - <b>{addr.pincode}</b> · {addr.phone}</>} />
+            <StepHeader n={1} title="Your details" done={step > 1} onChange={() => setStep(1)} summary={<><b>{d.name}</b> · {d.phone}</>} />
             {step === 1 && (
-              <form onSubmit={saveAddress} noValidate className="bg-white p-4 sm:p-6 grid sm:grid-cols-2 gap-3">
-                {([
-                  ['name', 'Full name', 'name', ''],
-                  ['phone', '10-digit mobile number', 'tel-national', ''],
-                  ['pincode', 'Pincode', 'postal-code', ''],
-                  ['city', 'City / District / Town', 'address-level2', ''],
-                  ['line1', 'House no., Building, Street, Area', 'address-line1', 'sm:col-span-2'],
-                  ['line2', 'Landmark (optional)', 'address-line2', 'sm:col-span-2'],
-                ] as [keyof Address, string, string, string][]).map(([k, label, ac, span]) => (
-                  <label key={k} className={`block ${span}`}>
-                    <input
-                      placeholder={label} autoComplete={ac} value={addr[k]}
-                      inputMode={k === 'phone' || k === 'pincode' ? 'numeric' : undefined}
-                      maxLength={k === 'phone' ? 10 : k === 'pincode' ? 6 : 200}
-                      onChange={(e) => (k === 'pincode' ? onPincode(e.target.value.replace(/\D/g, '')) : setAddr({ ...addr, [k]: k === 'phone' ? e.target.value.replace(/\D/g, '') : e.target.value }))}
-                      className={inputCls(errors[k])}
-                    />
-                    {errors[k] && <span className="text-xs text-red-500">{errors[k]}</span>}
-                  </label>
-                ))}
+              <form onSubmit={saveDetails} noValidate className="bg-white p-4 sm:p-6 grid sm:grid-cols-2 gap-3">
                 <label className="block">
-                  <select value={addr.state} onChange={(e) => setAddr({ ...addr, state: e.target.value })} className={inputCls(errors.state)}>
-                    <option value="">Select state</option>{STATES.map((s) => <option key={s}>{s}</option>)}
-                  </select>
-                  {errors.state && <span className="text-xs text-red-500">{errors.state}</span>}
+                  <input placeholder="Full name" autoComplete="name" value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} className={inputCls(errors.name)} />
+                  {errors.name && <span className="text-xs text-red-500">{errors.name}</span>}
                 </label>
-                <button type="submit" className="sm:col-span-2 mt-2 rounded-xl bg-gold py-3 font-bold text-white hover:bg-gold-dark inline-flex items-center justify-center gap-2">
-                  <MapPin className="w-4 h-4" /> Deliver here
+                <label className="block">
+                  <input placeholder="10-digit mobile number" autoComplete="tel-national" inputMode="numeric" maxLength={10} value={d.phone}
+                    onChange={(e) => setD({ ...d, phone: e.target.value.replace(/\D/g, '') })} className={inputCls(errors.phone)} />
+                  {errors.phone && <span className="text-xs text-red-500">{errors.phone}</span>}
+                </label>
+                <p className="sm:col-span-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                  Your books are licensed to you: this mobile number will be printed on every page of your PDFs. Please enter your own number.
+                </p>
+                <button type="submit" className="sm:col-span-2 mt-1 rounded-xl bg-gold py-3 font-bold text-white hover:bg-gold-dark inline-flex items-center justify-center gap-2">
+                  <UserCheck className="w-4 h-4" /> Continue
                 </button>
               </form>
             )}
@@ -196,19 +163,18 @@ export default function CheckoutPage() {
 
           {/* 2. Review */}
           <div className="rounded-2xl border border-slate-200 overflow-hidden">
-            <StepHeader n={2} title="Order summary" done={step > 2} onChange={() => setStep(2)} summary={`${t.count} item${t.count > 1 ? 's' : ''} · Delivery by ${deliveryBy()}`} />
+            <StepHeader n={2} title="Order summary" done={step > 2} onChange={() => setStep(2)} summary={`${t.count} item${t.count > 1 ? 's' : ''} · Instant PDF download`} />
             {step === 2 && (
               <div className="bg-white p-4 sm:p-6">
                 <ul className="divide-y divide-slate-100">
                   {lines.map((l) => (
                     <li key={l.bookId} className="flex gap-4 py-3">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={l.imageUrl} alt="" className="h-20 w-14 object-contain bg-slate-50 rounded shrink-0" />
+                      <div className="w-14 shrink-0"><BookCover src={l.imageUrl} title={l.title} subtitle={l.bookType} className="rounded bg-slate-50" /></div>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium line-clamp-2">{l.title}</p>
-                        <p className="text-xs text-slate-500 mt-1">Qty {l.quantity} · Delivery by {deliveryBy()}</p>
+                        <p className="text-xs text-slate-500 mt-1">{l.bookType ?? 'PDF'} · Download right after payment</p>
                       </div>
-                      <p className="text-sm font-semibold shrink-0">₹{(l.price * l.quantity).toLocaleString('en-IN')}</p>
+                      <p className="text-sm font-semibold shrink-0">₹{l.price.toLocaleString('en-IN')}</p>
                     </li>
                   ))}
                 </ul>
@@ -230,7 +196,7 @@ export default function CheckoutPage() {
                 <button onClick={pay} disabled={busy} className="mt-4 w-full sm:w-auto rounded-xl bg-gold px-10 py-3.5 font-bold text-white hover:bg-gold-dark disabled:opacity-60 inline-flex items-center justify-center gap-2">
                   {busy ? <><Loader2 className="w-4 h-4 animate-spin" /> Processing…</> : <><Lock className="w-4 h-4" /> Pay ₹{t.total.toLocaleString('en-IN')}</>}
                 </button>
-                <p className="mt-3 text-xs text-slate-500">By placing this order you agree to our terms. A GST invoice is generated immediately after payment.</p>
+                <p className="mt-3 text-xs text-slate-500">Digital products are delivered instantly and cannot be cancelled after payment. By paying you agree to our terms and refund policy.</p>
               </div>
             )}
           </div>

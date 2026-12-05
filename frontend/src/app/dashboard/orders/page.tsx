@@ -2,10 +2,10 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CheckCircle2, FileText, Package } from 'lucide-react';
+import { CheckCircle2, Download, FileText, Package } from 'lucide-react';
 import { api } from '@/lib/api';
 import { deliveryBy } from '@/store/useCart';
-import { OrderDto, openInvoice } from '@/lib/orders';
+import { OrderDto, openInvoice, isDigitalOrder } from '@/lib/orders';
 
 const STEPS = ['Paid', 'Shipped', 'Delivered'];
 
@@ -13,14 +13,6 @@ export default function MyOrdersPage() {
   const [orders, setOrders] = useState<OrderDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [placed, setPlaced] = useState<string | null>(null);
-
-  const cancel = async (o: OrderDto) => {
-    if (!confirm(`Cancel order #${o.orderNumber}? You'll get a full refund.`)) return;
-    try {
-      await api(`/orders/${o.id}/cancel`, { method: 'POST', auth: 'user' });
-      setOrders((list) => list?.map((x) => (x.id === o.id ? { ...x, status: 'Cancelled', cancelReason: 'Cancelled by customer' } : x)) ?? null);
-    } catch (e) { alert((e as Error).message); }
-  };
 
   useEffect(() => {
     setPlaced(new URLSearchParams(window.location.search).get('placed'));
@@ -32,7 +24,7 @@ export default function MyOrdersPage() {
       <h1 className="text-2xl font-bold text-navy mb-6">My Orders</h1>
       {placed && (
         <div className="mb-6 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-800">
-          <CheckCircle2 className="w-5 h-5 shrink-0" /> Order {placed} placed successfully! A confirmation has been emailed to you.
+          <CheckCircle2 className="w-5 h-5 shrink-0" /> Order {placed} is paid. Open it below to download your PDFs. A receipt has been emailed to you.
         </div>
       )}
       {error && <p className="rounded-xl bg-red-50 p-4 text-red-600">{error}</p>}
@@ -48,6 +40,7 @@ export default function MyOrdersPage() {
         {orders?.map((o) => {
           const step = o.status === 'Delivered' ? 2 : o.status === 'Shipped' ? 1 : 0;
           const cancelled = o.status === 'Cancelled' || o.status === 'PaymentFailed';
+          const digital = isDigitalOrder(o);
           return (
             <div key={o.id} className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
@@ -63,6 +56,8 @@ export default function MyOrdersPage() {
                   <p className="font-semibold text-red-700">{o.status === 'Cancelled' ? 'Cancelled' : 'Payment failed'}{o.cancelReason ? ` — ${o.cancelReason}` : ''}</p>
                   {o.status === 'Cancelled' && <p className="text-red-600/80 text-xs mt-0.5">Refund of ₹{o.total.toLocaleString('en-IN')} initiated · reaches your account in 5-7 working days</p>}
                 </div>
+              ) : digital ? (
+                <p className="mb-4 inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700"><CheckCircle2 className="w-3.5 h-3.5" /> Paid · ready to download</p>
               ) : (
                 <ol className="mb-4 grid grid-cols-3 gap-2">
                   {STEPS.map((s, i) => (
@@ -87,12 +82,11 @@ export default function MyOrdersPage() {
 
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 text-sm">
                 <span className="text-slate-500">
-                  {o.trackingNumber ? <>Tracking: <b className="text-slate-700">{o.courier} {o.trackingNumber}</b></> : o.status === 'Paid' ? `Arriving by ${deliveryBy(5)} · ${o.address.shipCity}` : `Ship to ${o.address.shipCity}, ${o.address.shipPincode}`}
+                  {digital ? `PDF · licensed to ${o.address.shipPhone}` : o.trackingNumber ?<>Tracking: <b className="text-slate-700">{o.courier} {o.trackingNumber}</b></> : o.status === 'Paid' ? `Arriving by ${deliveryBy(5)} · ${o.address.shipCity}` : `Ship to ${o.address.shipCity}, ${o.address.shipPincode}`}
                 </span>
-                {o.status === 'Paid' && (
-                  <button onClick={() => cancel(o)} className="rounded-lg border border-red-200 px-3 py-1.5 font-semibold text-red-600 hover:bg-red-50">Cancel order</button>
-                )}
-                <Link href={`/dashboard/orders/${o.id}`} className="font-semibold text-navy underline">View details</Link>
+                {digital && !cancelled
+                  ? <Link href={`/dashboard/orders/${o.id}`} className="inline-flex items-center gap-1.5 rounded-lg bg-gold px-3 py-1.5 font-semibold text-white hover:bg-gold-dark"><Download className="w-4 h-4" /> Download PDFs</Link>
+                  : <Link href={`/dashboard/orders/${o.id}`} className="font-semibold text-navy underline">View details</Link>}
                 {['Paid', 'Shipped', 'Delivered'].includes(o.status) && (
                   <button onClick={() => openInvoice(o.id)} className="inline-flex items-center gap-1.5 rounded-lg border border-navy px-3 py-1.5 font-semibold text-navy hover:bg-navy hover:text-white">
                     <FileText className="w-4 h-4" /> Invoice

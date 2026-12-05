@@ -16,24 +16,24 @@ namespace UpscMentorship.Api.Controllers;
 [Route("api/[controller]")]
 public class OrdersController : ControllerBase
 {
-    private const decimal FreeShippingAbove = 499m;
-    private const decimal ShippingFee = 49m;
-
     private readonly AppDbContext _db;
     private readonly IRazorpayService _razorpay;
     private readonly IEmailService _email;
     private readonly ILogger<OrdersController> _log;
+    private readonly UpscMentorship.Api.Services.BookFileService _files;
 
-    public OrdersController(AppDbContext db, IRazorpayService razorpay, IEmailService email, ILogger<OrdersController> log)
-    { _db = db; _razorpay = razorpay; _email = email; _log = log; }
+    public OrdersController(AppDbContext db, IRazorpayService razorpay, IEmailService email, ILogger<OrdersController> log,
+        UpscMentorship.Api.Services.BookFileService files)
+    { _db = db; _razorpay = razorpay; _email = email; _log = log; _files = files; }
 
     public record CartItem(Guid BookId, int Quantity);
-    public record Address(string Name, string Phone, string Line1, string? Line2, string City, string State, string Pincode);
+    /// <summary>Digital books: only name + mobile are needed. The mobile number is printed on every page of the PDF.</summary>
+    public record Address(string Name, string Phone, string? Line1 = null, string? Line2 = null, string? City = null, string? State = null, string? Pincode = null);
     public record CreateOrderRequest(List<CartItem> Items, Address Address);
     public record VerifyRequest(string RazorpayOrderId, string RazorpayPaymentId, string RazorpaySignature);
     public record StatusRequest(
         [property: System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))] OrderStatus Status,
-        string? Courier, string? TrackingNumber);
+        string? Courier = null, string? TrackingNumber = null, string? Reason = null);
 
     private Guid UserId => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
@@ -44,32 +44,27 @@ public class OrdersController : ControllerBase
     {
         var a = r.Address;
         if (r.Items is not { Count: > 0 }) return BadRequest(ApiResponse<object>.Failure("Your cart is empty."));
-        if (a is null || new[] { a.Name, a.Phone, a.Line1, a.City, a.State, a.Pincode }.Any(string.IsNullOrWhiteSpace))
-            return BadRequest(ApiResponse<object>.Failure("Please fill the complete shipping address."));
-        if (!System.Text.RegularExpressions.Regex.IsMatch(a.Pincode.Trim(), @"^\d{6}$")) return BadRequest(ApiResponse<object>.Failure("Enter a valid 6-digit pincode."));
-        if (!System.Text.RegularExpressions.Regex.IsMatch(a.Phone.Trim(), @"^[6-9]\d{9}$")) return BadRequest(ApiResponse<object>.Failure("Enter a valid 10-digit mobile number."));
+        if (a is null || string.IsNullOrWhiteSpace(a.Name) || a.Name.Trim().Length < 3)
+            return BadRequest(ApiResponse<object>.Failure("Please enter your full name."));
+        if (!System.Text.RegularExpressions.Regex.IsMatch(a.Phone?.Trim() ?? "", @"^[6-9]\d{9}$")) return BadRequest(ApiResponse<object>.Failure("Enter a valid 10-digit mobile number."));
         if (!_razorpay.IsConfigured) return StatusCode(500, ApiResponse<object>.Failure("Payment gateway is not configured."));
 
-        var qty = r.Items.GroupBy(i => i.BookId).ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity));
-        if (qty.Values.Any(q => q is < 1 or > 10)) return BadRequest(ApiResponse<object>.Failure("Quantity must be between 1 and 10."));
+        var ids = r.Items.Select(i => i.BookId).Distinct().ToList();
+        var books = await _db.Books.Where(b => ids.Contains(b.Id) && b.IsActive && (b.FileFolder != null || b.Kind == "Bundle")).ToListAsync(ct);
+        if (books.Count != ids.Count) return BadRequest(ApiResponse<object>.Failure("Some books in your cart are no longer available."));
 
-        var books = await _db.Books.Where(b => qty.Keys.Contains(b.Id) && b.IsActive).ToListAsync(ct);
-        if (books.Count != qty.Count) return BadRequest(ApiResponse<object>.Failure("Some books in your cart are no longer available."));
-        if (books.FirstOrDefault(b => b.Stock < qty[b.Id]) is { } oos)
-            return BadRequest(ApiResponse<object>.Failure($"Only {oos.Stock} left for \"{oos.Title}\"."));
-
-        // Prices always come from the DB, never from the client.
+        // Digital PDFs: one licence per book, no shipping. Prices always come from the DB, never from the client.
         var order = new Order
         {
             UserId = UserId,
             OrderNumber = $"BK{DateTime.UtcNow:yyMMdd}{Random.Shared.Next(100000, 999999)}",
-            ShipName = a.Name.Trim(), ShipPhone = a.Phone.Trim(), ShipLine1 = a.Line1.Trim(), ShipLine2 = a.Line2?.Trim(),
-            ShipCity = a.City.Trim(), ShipState = a.State.Trim(), ShipPincode = a.Pincode.Trim(),
-            Items = books.Select(b => new OrderItem { BookId = b.Id, Title = b.Title, UnitPrice = b.Price, Quantity = qty[b.Id] }).ToList()
+            ShipName = a.Name.Trim(), ShipPhone = a.Phone!.Trim(), ShipLine1 = "Digital delivery (PDF)", ShipLine2 = null,
+            ShipCity = a.City?.Trim() ?? "", ShipState = a.State?.Trim() ?? "", ShipPincode = a.Pincode?.Trim() ?? "",
+            Items = books.Select(b => new OrderItem { BookId = b.Id, Title = b.Title, UnitPrice = b.Price, Quantity = 1 }).ToList()
         };
-        order.Subtotal = order.Items.Sum(i => i.UnitPrice * i.Quantity);
-        order.ShippingFee = order.Subtotal >= FreeShippingAbove ? 0 : ShippingFee;
-        order.Total = order.Subtotal + order.ShippingFee;
+        order.Subtotal = order.Items.Sum(i => i.UnitPrice);
+        order.ShippingFee = 0;
+        order.Total = order.Subtotal;
 
         try { order.RazorpayOrderId = await _razorpay.CreateOrderAsync(order.Total, order.OrderNumber, ct); }
         catch (Exception ex)
@@ -106,29 +101,64 @@ public class OrdersController : ControllerBase
             return BadRequest(ApiResponse<object>.Failure("Payment verification failed."));
         }
 
-        order.Status = OrderStatus.Paid;
+        // Digital delivery: the PDFs are available immediately after payment.
+        order.Status = OrderStatus.Delivered;
         order.RazorpayPaymentId = r.RazorpayPaymentId;
-        order.PaidAt = DateTime.UtcNow;
-
-        // Atomic, oversell-safe stock reservation: only decrement when enough stock remains.
-        var reserved = new List<OrderItem>();
-        foreach (var item in order.Items)
-        {
-            var rows = await _db.Books.Where(b => b.Id == item.BookId && b.Stock >= item.Quantity)
-                .ExecuteUpdateAsync(s => s.SetProperty(b => b.Stock, b => b.Stock - item.Quantity), ct);
-            if (rows == 0)
-            {
-                await RestoreStock(reserved, ct);
-                await CancelAndRefund(order, "Item went out of stock during payment", ct);
-                await _db.SaveChangesAsync(ct);
-                return BadRequest(ApiResponse<object>.Failure($"Sorry, '{item.Title}' just went out of stock. Your payment has been refunded."));
-            }
-            reserved.Add(item);
-        }
+        order.PaidAt = order.DeliveredAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(ct);
 
-        SendEmail(order, $"Order confirmed — {order.OrderNumber}", Invoice.Build(order, isInvoice: false));
-        return Ok(ApiResponse<object>.Ok(new { order.Id, order.OrderNumber }, "Payment successful. Order placed!"));
+        SendEmail(order, $"Your books are ready to download — {order.OrderNumber}",
+            Invoice.Simple(order, $"Thank you for your purchase! Your PDF books are ready. Log in and open <b>Dashboard → My Orders</b> to download them any time. Each copy is licensed to you and carries your mobile number on every page. Total paid: <b>Rs. {order.Total:N0}</b>. You can download the invoice from the same page."));
+        return Ok(ApiResponse<object>.Ok(new { order.Id, order.OrderNumber }, "Payment successful. Your books are ready to download!"));
+    }
+
+    /// <summary>Books the buyer can download for this order (bundles expanded into their books).</summary>
+    [HttpGet("{id:guid}/downloads")]
+    public async Task<IActionResult> Downloads(Guid id, CancellationToken ct)
+    {
+        var order = await _db.Orders.AsNoTracking().Include(o => o.Items).ThenInclude(i => i.Book).FirstOrDefaultAsync(o => o.Id == id && o.UserId == UserId, ct);
+        if (order is null) return NotFound(ApiResponse<object>.Failure("Order not found."));
+        if (order.Status is not (OrderStatus.Paid or OrderStatus.Shipped or OrderStatus.Delivered)) return Ok(ApiResponse<object>.Ok(Array.Empty<object>()));
+        var books = await OrderBooks(order, ct);
+        return Ok(ApiResponse<object>.Ok(books.Select(b => new { bookId = b.Id, b.Title, b.BookType, b.ImageUrl, b.Pages, ready = _files.FullPath(b) != null })));
+    }
+
+    /// <summary>Streams the buyer's personal copy: mobile number watermarked on every page, copy/print locked.</summary>
+    [HttpGet("{id:guid}/download/{bookId:guid}")]
+    public async Task<IActionResult> Download(Guid id, Guid bookId, CancellationToken ct)
+    {
+        var order = await _db.Orders.AsNoTracking().Include(o => o.Items).ThenInclude(i => i.Book).Include(o => o.User)
+            .FirstOrDefaultAsync(o => o.Id == id && o.UserId == UserId, ct);
+        if (order is null) return NotFound(ApiResponse<object>.Failure("Order not found."));
+        if (order.Status is not (OrderStatus.Paid or OrderStatus.Shipped or OrderStatus.Delivered))
+            return BadRequest(ApiResponse<object>.Failure("Download is available once payment is confirmed."));
+
+        var book = (await OrderBooks(order, ct)).FirstOrDefault(b => b.Id == bookId);
+        if (book is null) return NotFound(ApiResponse<object>.Failure("This book is not part of the order."));
+
+        try
+        {
+            var path = await _files.GetWatermarkedAsync(book, order, order.ShipPhone, order.ShipName, ct);
+            if (path is null) return NotFound(ApiResponse<object>.Failure("This book is being uploaded. Please try again in a little while or contact us on WhatsApp."));
+            _log.LogInformation("Order {Order}: {User} downloaded {Book}", order.OrderNumber, order.UserId, book.Slug);
+            return PhysicalFile(path, "application/pdf", UpscMentorship.Api.Services.BookFileService.DownloadName(book));
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Watermarking failed for {Book} / {Order}", book.Slug, order.OrderNumber);
+            return StatusCode(500, ApiResponse<object>.Failure("Could not prepare your PDF. Please try again in a minute."));
+        }
+    }
+
+    /// <summary>All digital books an order gives access to, with bundles expanded.</summary>
+    private async Task<List<Book>> OrderBooks(Order order, CancellationToken ct)
+    {
+        var direct = order.Items.Select(i => i.Book).Where(b => b is not null && b.Kind == "Book" && b.FileFolder != null).ToList();
+        var bundleSlugs = order.Items.Where(i => i.Book is { Kind: "Bundle" })
+            .SelectMany(i => (i.Book.BundleSlugs ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).Distinct().ToList();
+        var fromBundles = bundleSlugs.Count == 0 ? new List<Book>()
+            : await _db.Books.IgnoreQueryFilters().AsNoTracking().Where(b => bundleSlugs.Contains(b.Slug) && b.Kind == "Book").ToListAsync(ct);
+        return direct.Concat(fromBundles).GroupBy(b => b.Id).Select(g => g.First()).OrderBy(b => b.SortOrder).ToList();
     }
 
     [HttpGet("mine")]
@@ -161,18 +191,10 @@ public class OrdersController : ControllerBase
         }));
     }
 
-    /// <summary>Customer can cancel before the order ships; payment is refunded automatically.</summary>
+    /// <summary>Digital PDFs are delivered instantly, so customers cannot self-cancel; refunds go through support (Refund Policy) and the admin.</summary>
     [HttpPost("{id:guid}/cancel")]
-    public async Task<IActionResult> Cancel(Guid id, CancellationToken ct)
-    {
-        var order = await _db.Orders.Include(o => o.Items).Include(o => o.User).FirstOrDefaultAsync(o => o.Id == id && o.UserId == UserId, ct);
-        if (order is null) return NotFound(ApiResponse<object>.Failure("Order not found."));
-        if (order.Status != OrderStatus.Paid) return BadRequest(ApiResponse<object>.Failure("This order can no longer be cancelled."));
-        await RestoreStock(order.Items, ct);
-        await CancelAndRefund(order, "Cancelled by customer", ct);
-        await _db.SaveChangesAsync(ct);
-        return Ok(ApiResponse<object>.Ok(new { order.Id }, "Order cancelled. Refund will reach your account in 5-7 working days."));
-    }
+    public IActionResult Cancel(Guid id) =>
+        BadRequest(ApiResponse<object>.Failure("Digital books are delivered instantly and cannot be cancelled online. For a refund request, contact us as per our Refund Policy."));
 
     /// <summary>Returns a printable HTML invoice. Available once payment is confirmed.</summary>
     [HttpGet("{id:guid}/invoice")]
@@ -204,11 +226,11 @@ public class OrdersController : ControllerBase
         var paid = new[] { OrderStatus.Paid, OrderStatus.Shipped, OrderStatus.Delivered };
         var summary = new
         {
-            toShip = await _db.Orders.CountAsync(o => o.Status == OrderStatus.Paid, ct),
-            inTransit = await _db.Orders.CountAsync(o => o.Status == OrderStatus.Shipped, ct),
+            paidTotal = await _db.Orders.CountAsync(o => paid.Contains(o.Status), ct),
+            refunded = await _db.Orders.CountAsync(o => o.Status == OrderStatus.Cancelled, ct),
             revenue30d = await _db.Orders.Where(o => paid.Contains(o.Status) && o.PaidAt >= since).SumAsync(o => (decimal?)o.Total, ct) ?? 0,
             orders30d = await _db.Orders.CountAsync(o => paid.Contains(o.Status) && o.PaidAt >= since, ct),
-            lowStock = await _db.Books.CountAsync(b => b.IsActive && b.Stock < 5, ct),
+            leads30d = await _db.SampleLeads.CountAsync(l => l.CreatedAt >= since, ct),
             activeBooks = await _db.Books.CountAsync(b => b.IsActive, ct),
         };
         return Ok(ApiResponse<object>.Ok(summary));
@@ -220,18 +242,18 @@ public class OrdersController : ControllerBase
     {
         var order = await _db.Orders.Include(o => o.Items).Include(o => o.User).FirstOrDefaultAsync(o => o.Id == id, ct);
         if (order is null) return NotFound(ApiResponse<object>.Failure("Order not found."));
-        if (r.Status is not (OrderStatus.Shipped or OrderStatus.Delivered or OrderStatus.Cancelled))
-            return BadRequest(ApiResponse<object>.Failure("Status can only be set to Shipped, Delivered or Cancelled."));
+        // Digital store: the only admin action is cancel + full refund.
+        if (r.Status != OrderStatus.Cancelled)
+            return BadRequest(ApiResponse<object>.Failure("Digital orders can only be cancelled (with a full refund)."));
         if (order.Status is OrderStatus.PendingPayment or OrderStatus.PaymentFailed)
             return BadRequest(ApiResponse<object>.Failure("Order has not been paid."));
 
-        if (order.Status is OrderStatus.Cancelled or OrderStatus.Delivered)
+        if (order.Status is OrderStatus.Cancelled)
             return BadRequest(ApiResponse<object>.Failure($"Order is already {order.Status}."));
 
         if (r.Status == OrderStatus.Cancelled)
         {
-            await RestoreStock(order.Items, ct);
-            await CancelAndRefund(order, "Cancelled by store", ct);
+            await CancelAndRefund(order, string.IsNullOrWhiteSpace(r.Reason) ? "Cancelled by store" : r.Reason.Trim(), ct);
             await _db.SaveChangesAsync(ct);
             return Ok(ApiResponse<object>.Ok(new { order.Id, Status = order.Status.ToString(), order.RefundId }, "Order cancelled and refund initiated."));
         }
@@ -265,11 +287,6 @@ public class OrdersController : ControllerBase
         Items = o.Items.Select(i => new { i.BookId, i.Title, i.UnitPrice, i.Quantity, i.Book.ImageUrl })
     };
 
-    private async Task RestoreStock(IEnumerable<OrderItem> items, CancellationToken ct)
-    {
-        foreach (var i in items)
-            await _db.Books.Where(b => b.Id == i.BookId).ExecuteUpdateAsync(s => s.SetProperty(b => b.Stock, b => b.Stock + i.Quantity), ct);
-    }
 
     private async Task CancelAndRefund(Order order, string reason, CancellationToken ct)
     {
@@ -282,7 +299,7 @@ public class OrdersController : ControllerBase
             catch (Exception ex) { _log.LogError(ex, "Refund failed for {Order} - refund manually in Razorpay dashboard", order.OrderNumber); }
         }
         SendEmail(order, $"Order {order.OrderNumber} cancelled",
-            Invoice.Simple(order, $"Your order was cancelled ({WebUtility.HtmlEncode(reason)}). A full refund of <b>Rs. {order.Total:N0}</b> has been initiated and will reach your account in 5-7 working days."));
+            Invoice.Simple(order, $"Your order was cancelled ({WebUtility.HtmlEncode(reason)}). Download links for it are now closed. A full refund of <b>Rs. {order.Total:N0}</b> has been initiated and will reach your account in 5-7 working days."));
     }
 
     private void SendEmail(Order order, string subject, string html)
@@ -314,10 +331,11 @@ public class OrdersController : ControllerBase
         {
             var n = 0;
             var rows = string.Concat(o.Items.Select(i =>
-                $"<tr><td>{++n}</td><td>{E(i.Title)}<div class='m'>HSN 4901 · GST 0% (exempt)</div></td><td class='c'>{i.Quantity}</td><td class='r'>{M(i.UnitPrice)}</td><td class='r'>{M(i.UnitPrice * i.Quantity)}</td></tr>"));
+                $"<tr><td>{++n}</td><td>{E(i.Title)}<div class='m'>Digital book (PDF) · licensed to the buyer</div></td><td class='c'>{i.Quantity}</td><td class='r'>{M(i.UnitPrice)}</td><td class='r'>{M(i.UnitPrice * i.Quantity)}</td></tr>"));
             var title = isInvoice ? "Tax Invoice / Bill of Supply" : "Order Confirmation";
-            var addr = $"{E(o.ShipName)}<br>{E(o.ShipLine1)}{(string.IsNullOrWhiteSpace(o.ShipLine2) ? "" : "<br>" + E(o.ShipLine2))}<br>{E(o.ShipCity)}, {E(o.ShipState)} - {E(o.ShipPincode)}<br>Phone: {E(o.ShipPhone)}";
-            var status = o.Status == OrderStatus.Delivered ? $"Delivered on {o.DeliveredAt:dd MMM yyyy}" : o.Status == OrderStatus.Shipped ? $"Shipped via {E(o.Courier)} ({E(o.TrackingNumber)})" : "Paid — preparing for dispatch";
+            var place = string.Join(", ", new[] { o.ShipCity, o.ShipState, o.ShipPincode }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            var addr = $"{E(o.ShipName)}<br>Phone: {E(o.ShipPhone)}{(place.Length > 0 ? "<br>" + E(place) : "")}";
+            var status = o.Status == OrderStatus.Cancelled ? $"Cancelled and refunded on {o.CancelledAt:dd MMM yyyy}" : "Paid · PDF delivered instantly (download from My Orders)";
             return $"""
                 <!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} {E(o.OrderNumber)}</title>
                 {Css}</head><body>
@@ -328,20 +346,20 @@ public class OrdersController : ControllerBase
                   <div class="grid">
                     <div class="box"><b>Invoice details</b><br>Invoice no: INV-{E(o.OrderNumber)}<br>Order no: {E(o.OrderNumber)}<br>Order date: {o.CreatedAt:dd MMM yyyy}<br>Invoice date: {(o.PaidAt ?? o.CreatedAt):dd MMM yyyy}</div>
                     <div class="box"><b>Billing address</b><br>{addr}<br>Email: {E(o.User?.Email)}</div>
-                    <div class="box"><b>Shipping address</b><br>{addr}</div>
+                    <div class="box"><b>Delivery</b><br>Digital PDF, licensed to {E(o.ShipName)} ({E(o.ShipPhone)})<br>Your mobile number is printed on every page.</div>
                   </div>
                   <table class="items"><tr><th>#</th><th>Description</th><th class="c">Qty</th><th class="r">Unit price</th><th class="r">Amount</th></tr>{rows}</table>
                   <table style="margin-left:auto;margin-top:8px;min-width:260px" class="tot">
                     <tr><td>Subtotal</td><td class="r">{M(o.Subtotal)}</td></tr>
-                    <tr><td>Shipping</td><td class="r">{(o.ShippingFee == 0 ? "FREE" : M(o.ShippingFee))}</td></tr>
-                    <tr><td>GST</td><td class="r">{M(0)}</td></tr>
+                    
+                    <tr><td class="m">Inclusive of all taxes</td><td></td></tr>
                     <tr class="grand"><td>Total paid</td><td class="r">{M(o.Total)}</td></tr>
                   </table>
                   <div class="grid">
                     <div class="box"><b>Payment</b><br>Method: Online (Razorpay)<br>Transaction ID: {E(o.RazorpayPaymentId)}<br>Paid on: {o.PaidAt:dd MMM yyyy, hh:mm tt} UTC</div>
                     <div class="box"><b>Status</b><br>{status}</div>
                   </div>
-                  <p class="m">Printed books are exempt from GST under HSN 4901. This is a computer-generated document and does not require a signature.</p>
+                  <p class="m">This is a computer-generated document and does not require a signature.</p>
                   <button class="btn" onclick="window.print()">Download / Print PDF</button>
                 </body></html>
                 """;

@@ -8,6 +8,21 @@ export interface OrderDto {
   items: { bookId: string; title: string; unitPrice: number; quantity: number; imageUrl: string }[];
 }
 
+export interface OrderDownload { bookId: string; title: string; bookType?: string; imageUrl: string; pages: number; ready: boolean }
+
+export const isDigitalOrder = (o: OrderDto) => o.address.shipLine1 === 'Digital delivery (PDF)';
+
+/** Downloads the buyer's personal PDF (mobile number watermarked on every page by the server). */
+export async function downloadBook(orderId: string, d: OrderDownload) {
+  const token = localStorage.getItem('user_accessToken');
+  const res = await fetch(`${API_BASE_URL}/orders/${orderId}/download/${d.bookId}`, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.message ?? 'Download failed. Please try again.');
+  const url = URL.createObjectURL(await res.blob());
+  const a = Object.assign(document.createElement('a'), { href: url, download: `UPSCwithEshwar_${d.title.replace(/[^\w]+/g, '_')}.pdf` });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
 /** Opens the server-rendered invoice in a new tab (user can print / save as PDF). */
 export async function openInvoice(orderId: string, auth: 'user' | 'admin' = 'user') {
   const win = window.open('', '_blank');

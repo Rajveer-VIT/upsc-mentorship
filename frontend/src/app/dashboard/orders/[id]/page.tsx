@@ -2,13 +2,87 @@
 
 import React, { use, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CheckCircle2, ChevronLeft, FileText, Truck } from 'lucide-react';
+import { CheckCircle2, ChevronLeft, Download, FileText, Loader2, Lock, Truck } from 'lucide-react';
 import { api } from '@/lib/api';
-import { OrderDto, openInvoice } from '@/lib/orders';
+import { OrderDto, OrderDownload, openInvoice, isDigitalOrder, downloadBook } from '@/lib/orders';
+import { BookCover } from '@/features/books/components/BookCover';
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 const fmt = (d?: string) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const INVOICE_READY = ['Paid', 'Shipped', 'Delivered'];
+
+function DigitalOrder({ o, placed }: { o: OrderDto; placed: boolean }) {
+  const [list, setList] = useState<OrderDownload[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const paid = INVOICE_READY.includes(o.status);
+
+  useEffect(() => { if (paid) api<OrderDownload[]>(`/orders/${o.id}/downloads`, { auth: 'user' }).then(setList).catch(() => setList([])); }, [o.id, paid]);
+
+  const get = async (d: OrderDownload) => {
+    setBusy(d.bookId);
+    try { await downloadBook(o.id, d); } catch (e) { alert((e as Error).message); } finally { setBusy(null); }
+  };
+
+  return (
+    <div className="max-w-3xl mx-auto px-4 py-8 space-y-4">
+      <Link href="/dashboard/orders" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-navy"><ChevronLeft className="w-4 h-4" /> My orders</Link>
+      {placed && paid && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-center">
+          <CheckCircle2 className="w-10 h-10 mx-auto text-emerald-600" />
+          <h1 className="mt-2 text-xl font-bold text-emerald-800">Payment successful, your books are ready!</h1>
+          <p className="text-sm text-emerald-700">Download them below. Receipt sent to {o.customerEmail}. Order #{o.orderNumber}</p>
+        </div>
+      )}
+
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-xs uppercase tracking-wider text-slate-500">Order #{o.orderNumber}</p>
+            <p className="text-sm text-slate-500">Placed on {fmt(o.createdAt)} · {o.status === 'Delivered' ? 'Paid' : o.status}</p>
+          </div>
+          {paid && (
+            <button onClick={() => openInvoice(o.id)} className="inline-flex items-center gap-1.5 rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white hover:bg-gold">
+              <FileText className="w-4 h-4" /> Invoice
+            </button>
+          )}
+        </div>
+        {o.status === 'Cancelled' && <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700"><b>Cancelled</b>{o.cancelReason ? ` — ${o.cancelReason}` : ''}. Refund of {inr(o.total)} initiated.</p>}
+      </div>
+
+      {paid && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6">
+          <h2 className="font-bold text-navy">Your books</h2>
+          <p className="mt-1 mb-3 flex items-center gap-1.5 text-xs text-slate-500"><Lock className="w-3.5 h-3.5" /> Personal copies licensed to {o.address.shipName} · {o.address.shipPhone} (printed on every page). Please do not share.</p>
+          {list === null ? <div className="h-24 rounded-xl bg-slate-100 animate-pulse" /> : (
+            <ul className="divide-y divide-slate-100">
+              {list.map((d) => (
+                <li key={d.bookId} className="flex items-center gap-4 py-3">
+                  <div className="w-14 shrink-0"><BookCover src={d.imageUrl} title={d.title} subtitle={d.bookType} className="rounded bg-slate-50" /></div>
+                  <div className="flex-1 min-w-0"><p className="text-sm font-medium line-clamp-2">{d.title}</p><p className="text-xs text-slate-500">{d.bookType}{d.pages ? ` · ${d.pages} pages` : ''}</p></div>
+                  {d.ready ? (
+                    <button onClick={() => get(d)} disabled={busy !== null} className="shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-gold px-3 py-2 text-sm font-semibold text-white hover:bg-gold-dark disabled:opacity-60">
+                      {busy === d.bookId ? <><Loader2 className="w-4 h-4 animate-spin" /> Preparing…</> : <><Download className="w-4 h-4" /> PDF</>}
+                    </button>
+                  ) : <span className="shrink-0 text-xs text-amber-700">Uploading soon</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-3 text-xs text-slate-400">The first download of a book takes a few seconds while we prepare your personal copy.</p>
+        </div>
+      )}
+
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 text-sm">
+        <h2 className="font-bold text-navy mb-2">Payment summary</h2>
+        <dl className="space-y-1.5">
+          {o.items.map((it) => <div key={it.bookId} className="flex justify-between gap-3"><dt className="line-clamp-1">{it.title}</dt><dd>{inr(it.unitPrice)}</dd></div>)}
+          <div className="flex justify-between border-t pt-2 font-bold"><dt>Total paid</dt><dd>{inr(o.total)}</dd></div>
+        </dl>
+        <p className="mt-2 text-xs text-slate-500">Paid online via Razorpay · Inclusive of all taxes</p>
+      </div>
+    </div>
+  );
+}
 
 export default function OrderDetailsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -19,14 +93,9 @@ export default function OrderDetailsPage({ params }: { params: Promise<{ id: str
   const load = () => api<OrderDto>(`/orders/${id}`, { auth: 'user' }).then(setO).catch((e) => setError(e.message));
   useEffect(() => { setPlaced(new URLSearchParams(window.location.search).has('placed')); load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const cancel = async () => {
-    if (!o || !confirm(`Cancel order #${o.orderNumber}? You'll get a full refund.`)) return;
-    try { await api(`/orders/${o.id}/cancel`, { method: 'POST', auth: 'user' }); load(); }
-    catch (e) { alert((e as Error).message); }
-  };
-
   if (error) return <p className="max-w-3xl mx-auto px-4 py-10 text-red-600">{error}</p>;
   if (!o) return <div className="max-w-3xl mx-auto px-4 py-10"><div className="h-64 rounded-2xl bg-slate-100 animate-pulse" /></div>;
+  if (isDigitalOrder(o)) return <DigitalOrder o={o} placed={placed} />;
 
   const steps = [
     { label: 'Order placed', date: o.paidAt ?? o.createdAt, done: true },
@@ -59,7 +128,6 @@ export default function OrderDetailsPage({ params }: { params: Promise<{ id: str
                 <FileText className="w-4 h-4" /> Download invoice
               </button>
             )}
-            {o.status === 'Paid' && <button onClick={cancel} className="rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50">Cancel</button>}
           </div>
         </div>
 

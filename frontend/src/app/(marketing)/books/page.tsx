@@ -4,48 +4,53 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import toast, { Toaster } from 'react-hot-toast';
-import { Search, ShoppingCart } from 'lucide-react';
+import { CheckCircle2, FileText, Search, ShoppingCart } from 'lucide-react';
 import { api } from '@/lib/api';
-import { Book, useCart, discountPct } from '@/store/useCart';
+import { Book, useCart, discountPct, inr } from '@/store/useCart';
+import { BookCover } from '@/features/books/components/BookCover';
+
+const PROOF = [
+  ['PYQ-first', 'every chapter opens with what UPSC has actually asked from it.'],
+  ['Every PYQ solved', 'Prelims PYQs with option-wise explanations; Mains PYQs with full model answers within the word limit.'],
+  ['Simple language', 'written to be understood in one reading and reproduced in the exam.'],
+  ['Original diagrams and maps', 'drawn for this series; maps of India follow the official boundary.'],
+  ['Current to November 2026', 'latest schemes, reports, COPs, counts and judgments.'],
+  ['No dumping', 'practice questions are clearly marked "not a PYQ", and corrected answer keys are listed openly.'],
+];
 
 function BookCard({ book }: { book: Book }) {
   const add = useCart((s) => s.add);
   const inCart = useCart((s) => s.lines.some((l) => l.bookId === book.id));
   const router = useRouter();
   const off = discountPct(book.price, book.mrp);
-  const out = book.stock <= 0;
+  const bundle = book.kind === 'Bundle';
 
   return (
     <div className="group flex flex-col rounded-2xl bg-white border border-slate-200 overflow-hidden hover:shadow-xl transition-shadow">
-      <Link href={`/books/${book.slug}`} className="block bg-slate-50 p-4 sm:p-6">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={book.imageUrl}
-          alt={book.title}
-          loading="lazy"
-          className="mx-auto h-44 sm:h-56 lg:h-64 w-auto object-contain transition-transform group-hover:scale-[1.03]"
-        />
+      <Link href={`/books/${book.slug}`} className="relative block bg-slate-50 p-3 sm:p-4">
+        {book.badge && <span className="absolute left-3 top-3 z-10 rounded-full bg-gold px-2.5 py-1 text-[10px] sm:text-xs font-bold text-white">{book.badge}</span>}
+        <BookCover src={book.imageUrl} title={book.title} subtitle={book.bookType} className="transition-transform group-hover:scale-[1.03]" />
       </Link>
       <div className="flex flex-1 flex-col p-4 sm:p-5 border-t border-slate-100">
-        <Link href={`/books/${book.slug}`} className="text-sm sm:text-base font-medium text-slate-900 line-clamp-2 min-h-[2.75rem] hover:text-gold">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-gold line-clamp-1">{bundle ? (book.bookType === 'Combo' ? `Combo · ${book.badge ?? ''}` : `Bundle · ${book.badge ?? ''}`) : `${book.exam ?? ''} · ${book.bookType ?? ''}`}</p>
+        <Link href={`/books/${book.slug}`} className="mt-1 text-sm sm:text-base font-semibold text-slate-900 line-clamp-2 min-h-[2.75rem] hover:text-gold">
           {book.title}
         </Link>
+        {book.promise && <p className="mt-1 hidden sm:block text-xs text-slate-500 line-clamp-2">{book.promise}</p>}
+        <p className="mt-2 flex items-center gap-1 text-xs text-slate-500"><FileText className="w-3.5 h-3.5" /> PDF{book.pages ? ` · ${book.pages} pages` : ''}</p>
         <div className="mt-3 flex items-baseline gap-2 flex-wrap">
-          <span className="text-lg sm:text-xl font-bold text-slate-900">₹{book.price.toLocaleString('en-IN')}</span>
-          {off > 0 && <span className="text-sm text-slate-400 line-through">₹{book.mrp.toLocaleString('en-IN')}</span>}
+          <span className="text-lg sm:text-xl font-bold text-slate-900">{inr(book.price)}</span>
+          {off > 0 && <span className="text-sm text-slate-400 line-through">{inr(book.mrp)}</span>}
+          {off > 0 && <span className="text-xs font-semibold text-emerald-700">{off}% off</span>}
         </div>
-        {off > 0 && (
-          <span className="mt-2 self-start rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs sm:text-sm font-semibold text-emerald-700">
-            GET {off}% OFF
-          </span>
-        )}
-        <button
-          disabled={out}
-          onClick={() => { if (inCart) return router.push('/cart'); add(book); toast.success('Added to cart'); }}
-          className="mt-4 inline-flex items-center justify-center gap-2 rounded-xl bg-navy px-4 py-2.5 text-sm font-semibold text-white hover:bg-gold disabled:bg-slate-300 disabled:cursor-not-allowed transition-colors"
-        >
-          <ShoppingCart className="w-4 h-4" /> {out ? 'Out of stock' : inCart ? 'Go to cart' : 'Add to cart'}
-        </button>
+        <div className="mt-auto pt-4">
+          <button
+            onClick={() => { if (inCart) return router.push('/cart'); add(book); toast.success('Added to cart'); }}
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-navy px-4 py-2.5 text-sm font-semibold text-white hover:bg-gold transition-colors"
+          >
+            <ShoppingCart className="w-4 h-4" /> {inCart ? 'Go to cart' : 'Add to cart'}
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -55,72 +60,97 @@ export default function BooksPage() {
   const [books, setBooks] = useState<Book[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState('');
-  const [cat, setCat] = useState('All');
+  const [exam, setExam] = useState<'All' | 'Prelims' | 'Mains' | 'Bundles'>('All');
+  const [subject, setSubject] = useState('All');
   const [sort, setSort] = useState('relevance');
 
   useEffect(() => {
+    document.title = 'UPSC Books PDF 2027: Notes + PYQs | UPSC with Eshwar';
     api<Book[]>('/books').then(setBooks).catch((e) => setError(e.message));
   }, []);
 
-  const categories = useMemo(
-    () => ['All', ...Array.from(new Set((books ?? []).map((b) => b.category).filter(Boolean) as string[]))],
-    [books]
-  );
+  const all = books ?? [];
+  const singles = all.filter((b) => b.kind !== 'Bundle');
+  // Big bundles first, then the subject combos (Book A + Book B).
+  const bundles = all.filter((b) => b.kind === 'Bundle').sort((a, b) => Number(b.bookType === 'Bundle') - Number(a.bookType === 'Bundle'));
+
+  const subjects = useMemo(() => ['All', ...Array.from(new Set(singles.map((b) => b.category).filter(Boolean) as string[]))], [singles]);
+
   const filtered = useMemo(() => {
     const term = q.trim().toLowerCase();
-    const list = (books ?? []).filter(
-      (b) => (cat === 'All' || b.category === cat) &&
-        (!term || b.title.toLowerCase().includes(term) || b.author.toLowerCase().includes(term))
+    const base = exam === 'Bundles' ? bundles : singles.filter((b) => exam === 'All' || b.exam === exam);
+    const list = base.filter(
+      (b) => (exam === 'Bundles' || subject === 'All' || b.category === subject) &&
+        (!term || [b.title, b.category, b.bookType, b.exam].some((v) => (v ?? '').toLowerCase().includes(term)))
     );
     const sorters: Record<string, (a: Book, b: Book) => number> = {
       priceAsc: (a, b) => a.price - b.price,
       priceDesc: (a, b) => b.price - a.price,
       discount: (a, b) => discountPct(b.price, b.mrp) - discountPct(a.price, a.mrp),
     };
-    const sorted = sorters[sort] ? [...list].sort(sorters[sort]) : list;
-    return sorted.sort((a, b) => Number(a.stock <= 0) - Number(b.stock <= 0)); // out-of-stock last
-  }, [books, q, cat, sort]);
+    return sorters[sort] ? [...list].sort(sorters[sort]) : list;
+  }, [singles, bundles, q, exam, subject, sort]);
 
   return (
     <div className="min-h-screen bg-[#EEF3FB] pt-28 md:pt-32 pb-20">
       <Toaster position="bottom-center" />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="mb-8 flex flex-col md:flex-row md:items-end md:justify-between gap-4">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-gold mb-2">Book Store</p>
-            <h1 className="text-3xl md:text-4xl font-serif font-bold text-navy">Recommended UPSC Books</h1>
-            <p className="text-slate-500 mt-2">Hand-picked by Eshwar. Delivered to your door.</p>
+        {/* Brand positioning */}
+        <section className="mb-10 rounded-3xl bg-navy text-white p-6 sm:p-10">
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-gold mb-3">UPSC with Eshwar · Book Store · Edition 2027</p>
+          <h1 className="text-3xl md:text-5xl font-serif font-bold">One subject. Two books. Everything UPSC asks.</h1>
+          <p className="mt-4 max-w-3xl text-white/80">
+            Every UPSC with Eshwar subject comes as a pair: <b className="text-white">Book A</b> teaches the full syllabus in simple language with original diagrams,
+            and <b className="text-white">Book B</b> solves every past question UPSC has asked on it. Read a chapter of Book A, then test yourself on the same chapter in Book B.
+          </p>
+          <div className="mt-6 grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {PROOF.map(([h, t]) => (
+              <p key={h} className="flex gap-2 text-sm text-white/80"><CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-gold" /><span><b className="text-white">{h}:</b> {t}</span></p>
+            ))}
           </div>
-          <div className="relative w-full md:w-80">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Search title or author"
-              className="w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-gold"
-            />
-          </div>
-        </div>
+          <p className="mt-6 text-xs text-white/60">Digital PDF · instant download after payment · free sample for every book · licensed to you (your mobile number on every page)</p>
+        </section>
 
-        <div className="mb-6 flex items-center gap-3">
-          <div className="flex-1 min-w-0 flex gap-2 overflow-x-auto pb-1">
-            {categories.length > 2 && categories.map((c) => (
-              <button
-                key={c}
-                onClick={() => setCat(c)}
-                className={`shrink-0 rounded-full px-4 py-1.5 text-sm font-medium border ${cat === c ? 'bg-navy text-white border-navy' : 'bg-white text-slate-600 border-slate-200'}`}
-              >
-                {c}
+        <div className="mb-6 flex flex-col md:flex-row md:items-center gap-3">
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {(['All', 'Prelims', 'Mains', 'Bundles'] as const).map((e) => (
+              <button key={e} onClick={() => setExam(e)}
+                className={`shrink-0 rounded-full px-4 py-1.5 text-sm font-semibold border ${exam === e ? 'bg-gold text-white border-gold' : 'bg-white text-slate-600 border-slate-200'}`}>
+                {e === 'Bundles' ? 'Bundles & combos' : e}
               </button>
             ))}
           </div>
-          <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort" className="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
-            <option value="relevance">Sort: Newest</option>
+          <div className="relative md:ml-auto w-full md:w-72">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search book, subject, Book A / B" aria-label="Search books"
+              className="w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-gold" />
+          </div>
+          <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort" className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+            <option value="relevance">Sort: Recommended</option>
             <option value="priceAsc">Price: Low to High</option>
             <option value="priceDesc">Price: High to Low</option>
             <option value="discount">Biggest Discount</option>
           </select>
         </div>
+
+        {exam !== 'Bundles' && subjects.length > 2 && (
+          <div className="mb-6 flex gap-2 overflow-x-auto pb-1">
+            {subjects.map((c) => (
+              <button key={c} onClick={() => setSubject(c)}
+                className={`shrink-0 rounded-full px-3.5 py-1 text-xs sm:text-sm font-medium border ${subject === c ? 'bg-navy text-white border-navy' : 'bg-white text-slate-600 border-slate-200'}`}>
+                {c}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {exam === 'Bundles' && (
+          <p className="mb-6 rounded-2xl bg-white border border-slate-200 p-4 text-sm text-slate-600">
+            Most aspirants buy five books for one subject and still feel something is missing. A UPSC with Eshwar bundle gives you one notes book and one PYQ book per subject,
+            written in the same style and the same chapter order, so you always know where to look.
+          </p>
+        )}
+
         {error && <p className="rounded-xl bg-red-50 p-4 text-red-600">{error}</p>}
 
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-6">

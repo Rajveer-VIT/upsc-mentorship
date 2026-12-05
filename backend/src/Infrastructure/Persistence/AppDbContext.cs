@@ -26,6 +26,7 @@ public class AppDbContext : DbContext
     public DbSet<Book> Books => Set<Book>();
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
+    public DbSet<SampleLead> SampleLeads => Set<SampleLead>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -28,11 +28,13 @@ builder.Services.AddCorsPolicy(builder.Configuration);
 builder.Services.AddApiRateLimiter();
 
 builder.Services.AddControllers();
+builder.Services.AddSingleton<UpscMentorship.Api.Services.BookFileService>();
 
 // Configure Swagger/OpenAPI
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
+    options.CustomSchemaIds(t => (t.FullName ?? t.Name).Replace("+", "."));
     options.SwaggerDoc("v1", new OpenApiInfo
     {
         Title = "UPSC Mentorship API",
@@ -86,8 +88,13 @@ using (var scope = app.Services.CreateScope())
         var context = scope.ServiceProvider
             .GetRequiredService<UpscMentorship.Infrastructure.Persistence.AppDbContext>();
 
-        await context.Database.MigrateAsync();
-        await UpscMentorship.Infrastructure.Persistence.BookSeed.SeedAsync(context);
+        // SQL Server migrations don't run on SQLite: the local dev DB is created straight from the model.
+        if (UpscMentorship.Api.Extensions.ServiceCollectionExtensions.IsSqlite(app.Configuration))
+            await context.Database.EnsureCreatedAsync();
+        else
+            await context.Database.MigrateAsync();
+        await UpscMentorship.Infrastructure.Persistence.BookSeed.SeedAsync(context,
+            Path.Combine(AppContext.BaseDirectory, "Data", "books-catalog.json"));
     }
     catch (Exception ex)
     {

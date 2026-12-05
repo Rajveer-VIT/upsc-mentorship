@@ -3,15 +3,16 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Minus, Plus, ShieldCheck, Trash2, Truck } from 'lucide-react';
+import { FileText, ShieldCheck, Trash2 } from 'lucide-react';
 import { warmUpApi } from '@/lib/api';
-import { useCart, cartTotals, deliveryBy, FREE_SHIPPING_ABOVE } from '@/store/useCart';
+import { useCart, cartTotals } from '@/store/useCart';
+import { BookCover } from '@/features/books/components/BookCover';
 import { useUserAuth } from '@/store/useUserAuth';
 import { PriceSummary } from '@/features/books/components/PriceSummary';
 
 export default function CartPage() {
   const router = useRouter();
-  const { lines, setQty, remove } = useCart();
+  const { lines, remove } = useCart();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => { setMounted(true); warmUpApi(); useUserAuth.getState().getUserAuth(); }, []);
@@ -40,30 +41,19 @@ export default function CartPage() {
         <section className="lg:col-span-2 min-w-0 bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 h-fit">
           <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
             <h1 className="text-xl font-bold text-navy">Shopping Cart ({t.count})</h1>
-            <p className="text-sm text-slate-600 flex items-center gap-1"><Truck className="w-4 h-4 text-gold" /> Delivery by <b>{deliveryBy()}</b></p>
+            <p className="text-sm text-slate-600 flex items-center gap-1"><FileText className="w-4 h-4 text-gold" /> Digital PDF · instant download</p>
           </div>
-          {t.shipping > 0 && (
-            <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Add items worth ₹{FREE_SHIPPING_ABOVE - t.subtotal} more for FREE delivery.</p>
-          )}
           <ul className="divide-y divide-slate-100">
             {lines.map((l) => (
               <li key={l.bookId} className="flex gap-4 py-4">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={l.imageUrl} alt="" className="h-28 w-20 object-contain bg-slate-50 rounded-lg shrink-0" />
+                <div className="w-20 shrink-0"><BookCover src={l.imageUrl} title={l.title} subtitle={l.bookType} className="rounded-lg bg-slate-50" /></div>
                 <div className="flex-1 min-w-0">
                   <p className="font-medium text-slate-900 line-clamp-2">{l.title}</p>
-                  <p className="mt-1 text-xs text-emerald-700">{l.stock > 0 ? 'In stock' : 'Out of stock'}</p>
+                  {l.bookType && <p className="mt-1 text-xs text-slate-500">{l.bookType} · PDF</p>}
                   <p className="mt-1 text-sm"><b>₹{l.price.toLocaleString('en-IN')}</b>{l.mrp > l.price && <span className="ml-2 text-slate-400 line-through">₹{l.mrp.toLocaleString('en-IN')}</span>}</p>
-                  <div className="mt-3 flex items-center gap-4">
-                    <div className="flex items-center rounded-lg border border-slate-200">
-                      <button aria-label="Decrease" onClick={() => setQty(l.bookId, l.quantity - 1)} className="p-2 disabled:opacity-30" disabled={l.quantity <= 1}><Minus className="w-3 h-3" /></button>
-                      <span className="w-8 text-center text-sm font-semibold">{l.quantity}</span>
-                      <button aria-label="Increase" onClick={() => setQty(l.bookId, l.quantity + 1)} className="p-2 disabled:opacity-30" disabled={l.quantity >= Math.min(10, l.stock)}><Plus className="w-3 h-3" /></button>
-                    </div>
-                    <button onClick={() => remove(l.bookId)} className="text-sm text-slate-500 hover:text-red-600 inline-flex items-center gap-1"><Trash2 className="w-4 h-4" /> Remove</button>
-                  </div>
+                  <button onClick={() => remove(l.bookId)} className="mt-3 text-sm text-slate-500 hover:text-red-600 inline-flex items-center gap-1"><Trash2 className="w-4 h-4" /> Remove</button>
                 </div>
-                <p className="hidden sm:block font-semibold shrink-0">₹{(l.price * l.quantity).toLocaleString('en-IN')}</p>
+                <p className="hidden sm:block font-semibold shrink-0">₹{l.price.toLocaleString('en-IN')}</p>
               </li>
             ))}
           </ul>
@@ -75,7 +65,7 @@ export default function CartPage() {
           <button onClick={proceed} className="hidden lg:block mt-4 w-full rounded-xl bg-gold py-3.5 font-bold text-white hover:bg-gold-dark">
             Proceed to Buy ({t.count} {t.count === 1 ? 'item' : 'items'})
           </button>
-          <p className="mt-3 flex items-center justify-center gap-1 text-xs text-slate-500"><ShieldCheck className="w-4 h-4" /> Safe and secure payments · Easy cancellation</p>
+          <p className="mt-3 flex items-center justify-center gap-1 text-xs text-slate-500"><ShieldCheck className="w-4 h-4" /> Safe and secure payments · Instant download</p>
         </aside>
       </div>
 

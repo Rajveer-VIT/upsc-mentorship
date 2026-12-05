@@ -14,14 +14,21 @@ namespace UpscMentorship.Api.Extensions;
 /// </summary>
 public static class ServiceCollectionExtensions
 {
+    public static bool IsSqlite(IConfiguration configuration) =>
+        string.Equals(configuration["DatabaseProvider"], "Sqlite", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// Registers database context and related services.
     /// </summary>
     public static IServiceCollection AddInfrastructureServices(this IServiceCollection services, IConfiguration configuration)
     {
+        // DatabaseProvider=Sqlite → local file DB for development (set in appsettings.Development.json).
         services.AddDbContext<AppDbContext>(options =>
-            options.UseSqlServer(configuration.GetConnectionString("DefaultConnection"),
-                sql => sql.EnableRetryOnFailure(3)));
+        {
+            var cs = configuration.GetConnectionString("DefaultConnection");
+            if (IsSqlite(configuration)) options.UseSqlite(cs);
+            else options.UseSqlServer(cs, sql => sql.EnableRetryOnFailure(3));
+        });
             
         // Repositories and external services
         services.AddScoped<IUserRepository, UserRepository>();

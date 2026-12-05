@@ -83,6 +83,21 @@ namespace Infrastructure.Migrations
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("Badge").HasMaxLength(100).HasColumnType("nvarchar(100)");
+                    b.Property<string>("BookType").HasMaxLength(100).HasColumnType("nvarchar(100)");
+                    b.Property<string>("BundleSlugs").HasColumnType("nvarchar(max)");
+                    b.Property<string>("Exam").HasMaxLength(20).HasColumnType("nvarchar(20)");
+                    b.Property<string>("Features").HasColumnType("nvarchar(max)");
+                    b.Property<string>("FileFolder").HasMaxLength(200).HasColumnType("nvarchar(200)");
+                    b.Property<string>("Includes").HasColumnType("nvarchar(max)");
+                    b.Property<string>("Kind").IsRequired().ValueGeneratedOnAdd().HasMaxLength(20).HasColumnType("nvarchar(20)").HasDefaultValue("Book");
+                    b.Property<string>("MetaDescription").HasMaxLength(500).HasColumnType("nvarchar(500)");
+                    b.Property<int>("Pages").HasColumnType("int");
+                    b.Property<string>("Promise").HasMaxLength(500).HasColumnType("nvarchar(500)");
+                    b.Property<int>("SamplePages").HasColumnType("int");
+                    b.Property<string>("SeoTitle").HasMaxLength(300).HasColumnType("nvarchar(300)");
+                    b.Property<int>("SortOrder").HasColumnType("int");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Slug")
@@ -91,6 +106,23 @@ namespace Infrastructure.Migrations
                     b.HasIndex("IsActive", "Category");
 
                     b.ToTable("Books");
+                });
+
+            modelBuilder.Entity("UpscMentorship.Domain.Entities.SampleLead", b =>
+                {
+                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uniqueidentifier");
+                    b.Property<Guid>("BookId").HasColumnType("uniqueidentifier");
+                    b.Property<string>("BookTitle").IsRequired().HasMaxLength(300).HasColumnType("nvarchar(300)");
+                    b.Property<bool>("Consent").HasColumnType("bit");
+                    b.Property<DateTime>("CreatedAt").HasColumnType("datetime2");
+                    b.Property<string>("Email").IsRequired().HasMaxLength(256).HasColumnType("nvarchar(256)");
+                    b.Property<bool>("IsDeleted").HasColumnType("bit");
+                    b.Property<string>("Name").IsRequired().HasMaxLength(150).HasColumnType("nvarchar(150)");
+                    b.Property<string>("Phone").IsRequired().HasMaxLength(20).HasColumnType("nvarchar(20)");
+                    b.Property<DateTime?>("UpdatedAt").HasColumnType("datetime2");
+                    b.HasKey("Id");
+                    b.HasIndex("CreatedAt");
+                    b.ToTable("SampleLeads");
                 });
 
             modelBuilder.Entity("UpscMentorship.Domain.Entities.CallBooking", b =>
