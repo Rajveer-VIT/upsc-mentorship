@@ -101,15 +101,61 @@ public class OrdersController : ControllerBase
             return BadRequest(ApiResponse<object>.Failure("Payment verification failed."));
         }
 
-        // Digital delivery: the PDFs are available immediately after payment.
+        await ConfirmPaidAsync(order, r.RazorpayPaymentId, ct);
+        return Ok(ApiResponse<object>.Ok(new { order.Id, order.OrderNumber }, "Payment successful. Your books are ready to download!"));
+    }
+
+    /// <summary>
+    /// Razorpay webhook (events: order.paid, payment.captured). Confirms orders whose buyer paid but never
+    /// returned to the site (closed the tab, lost network), so nobody is charged without getting their books.
+    /// Set RazorpaySettings:WebhookSecret and add https://&lt;api&gt;/api/orders/razorpay-webhook in the Razorpay dashboard.
+    /// </summary>
+    [AllowAnonymous]
+    [HttpPost("razorpay-webhook")]
+    public async Task<IActionResult> RazorpayWebhook([FromServices] IConfiguration cfg, CancellationToken ct)
+    {
+        var secret = cfg["RazorpaySettings:WebhookSecret"];
+        if (string.IsNullOrEmpty(secret)) return NotFound();
+
+        using var reader = new StreamReader(Request.Body, Encoding.UTF8);
+        var body = await reader.ReadToEndAsync(ct);
+        var given = Request.Headers["X-Razorpay-Signature"].ToString();
+        using (var hmac = new System.Security.Cryptography.HMACSHA256(Encoding.UTF8.GetBytes(secret)))
+        {
+            var expected = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
+            if (!System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(given.ToLowerInvariant())))
+                return Unauthorized();
+        }
+
+        using var doc = System.Text.Json.JsonDocument.Parse(body);
+        var root = doc.RootElement;
+        var evt = root.TryGetProperty("event", out var e) ? e.GetString() : null;
+        if (evt is not ("order.paid" or "payment.captured")) return Ok();
+        if (!root.TryGetProperty("payload", out var p) || !p.TryGetProperty("payment", out var pay) || !pay.TryGetProperty("entity", out var ent)) return Ok();
+        var rzpOrderId = ent.TryGetProperty("order_id", out var oid) ? oid.GetString() : null;
+        var paymentId = ent.TryGetProperty("id", out var pid) ? pid.GetString() : null;
+        if (rzpOrderId is null || paymentId is null) return Ok();
+
+        var order = await _db.Orders.Include(o => o.Items).Include(o => o.User).FirstOrDefaultAsync(o => o.RazorpayOrderId == rzpOrderId, ct);
+        if (order is { Status: OrderStatus.PendingPayment or OrderStatus.PaymentFailed })
+        {
+            await ConfirmPaidAsync(order, paymentId, ct);
+            _log.LogInformation("Order {Order} confirmed by Razorpay webhook", order.OrderNumber);
+        }
+        return Ok(); // Not a book order (e.g. a mentorship plan) or already confirmed.
+    }
+
+    /// <summary>Marks the order paid (PDFs downloadable at once) and emails the buyer the full invoice.</summary>
+    private async Task ConfirmPaidAsync(Order order, string paymentId, CancellationToken ct)
+    {
         order.Status = OrderStatus.Delivered;
-        order.RazorpayPaymentId = r.RazorpayPaymentId;
+        order.RazorpayPaymentId = paymentId;
         order.PaidAt = order.DeliveredAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(ct);
 
-        SendEmail(order, $"Your books are ready to download — {order.OrderNumber}",
-            Invoice.Simple(order, $"Thank you for your purchase! Your PDF books are ready. Log in and open <b>Dashboard → My Orders</b> to download them any time. Each copy is licensed to you and carries your mobile number on every page. Total paid: <b>Rs. {order.Total:N0}</b>. You can download the invoice from the same page."));
-        return Ok(ApiResponse<object>.Ok(new { order.Id, order.OrderNumber }, "Payment successful. Your books are ready to download!"));
+        SendEmail(order, $"Your books are ready + invoice — order {order.OrderNumber}",
+            Invoice.Build(order, isInvoice: true, forEmail: true,
+                note: $"Thank you for your purchase! Your PDF books are ready. Log in at <a href='https://upscwitheshwar.com/dashboard/orders'>upscwitheshwar.com → My Orders</a> to download them any time. Each copy is licensed to you and carries your mobile number on every page. Your invoice is below."));
     }
 
     /// <summary>Books the buyer can download for this order (bundles expanded into their books).</summary>
@@ -327,7 +373,7 @@ public class OrdersController : ControllerBase
 
         private const string Css = "<style> body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;max-width:800px;margin:24px auto;padding:0 16px;font-size:13px} h1{font-size:20px;margin:0} .m{color:#64748b;font-size:11px} .box{border:1px solid #e2e8f0;border-radius:8px;padding:12px} .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:16px 0} table.items{width:100%;border-collapse:collapse;margin-top:8px} .items th{background:#f1f5f9;text-align:left;padding:8px} .items td{padding:8px;border-bottom:1px solid #eef2f7;vertical-align:top} .c{text-align:center} .r{text-align:right} .tot td{border:none;padding:4px 8px} .grand td{font-size:15px;font-weight:bold;border-top:2px solid #0f172a;padding-top:8px} .btn{margin-top:16px;padding:10px 22px;background:#0f172a;color:#fff;border:0;border-radius:6px;cursor:pointer} @media print{.btn{display:none}} </style>";
 
-        public static string Build(Order o, bool isInvoice)
+        public static string Build(Order o, bool isInvoice, bool forEmail = false, string? note = null)
         {
             var n = 0;
             var rows = string.Concat(o.Items.Select(i =>
@@ -339,6 +385,7 @@ public class OrdersController : ControllerBase
             return $"""
                 <!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} {E(o.OrderNumber)}</title>
                 {Css}</head><body>
+                  {(note is null ? "" : $"<p style=\"background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:12px;font-size:14px\">Hi {E(o.ShipName)},<br>{note}</p>")}
                   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;border-bottom:3px solid #C9A84C;padding-bottom:12px">
                     <div><h1>UPSC with Eshwar</h1><div class="m">Book Store · upscwitheshwar.com · upscwitheshwar@gmail.com</div></div>
                     <div style="text-align:right"><b>{title}</b><div class="m">Original for recipient</div></div>
@@ -360,7 +407,7 @@ public class OrdersController : ControllerBase
                     <div class="box"><b>Status</b><br>{status}</div>
                   </div>
                   <p class="m">This is a computer-generated document and does not require a signature.</p>
-                  <button class="btn" onclick="window.print()">Download / Print PDF</button>
+                  {(forEmail ? "" : "<button class=\"btn\" onclick=\"window.print()\">Download / Print PDF</button>")}
                 </body></html>
                 """;
         }
