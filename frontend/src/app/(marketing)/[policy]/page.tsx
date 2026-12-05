@@ -29,16 +29,7 @@ const POLICIES: Record<string, { title: string; sections: Section[] }> = {
       ['Your rights', `You can ask us to access, correct or delete your personal data by writing to ${EMAIL}.`],
     ],
   },
-  refund: {
-    title: 'Cancellation & Refund Policy',
-    sections: [
-      ['Digital books (PDF)', 'Our books are digital PDFs delivered instantly after payment, so orders cannot be cancelled once paid. Please download the free sample first to check the book.'],
-      ['Digital books — problems', `If a PDF does not open, is incomplete, or you were charged twice, email ${EMAIL} within 7 days with your order number. We will fix the file or refund you in full.`],
-      ['Mentorship plans', `Mentorship plans and study blueprints are digital services. Refund requests made within 48 hours of purchase, before any session or material is delivered, are fully refunded. After that, plans are non-refundable.`],
-      ['Duplicate or failed payments', 'If money was debited but your order or plan was not confirmed, the amount is refunded automatically.'],
-      ['Refund timeline', 'Approved refunds are credited to the original payment method within 5–7 working days, depending on your bank.'],
-    ],
-  },
+  // refund: has its own page at app/(marketing)/refund/page.tsx
   shipping: {
     title: 'Delivery Policy (Digital Books)',
     sections: [
