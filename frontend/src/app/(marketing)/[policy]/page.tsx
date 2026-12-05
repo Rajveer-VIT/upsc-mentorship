@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 
 const EMAIL = 'upscwitheshwar@gmail.com';
-const UPDATED = '4 November 2026';
+const UPDATED = '5 December 2026';
 
 type Section = [heading: string, body: string];
 const POLICIES: Record<string, { title: string; sections: Section[] }> = {
@@ -11,9 +11,10 @@ const POLICIES: Record<string, { title: string; sections: Section[] }> = {
     sections: [
       ['Acceptance', 'By using upscwitheshwar.com ("UPSC with Eshwar") you agree to these terms. If you do not agree, please do not use the website.'],
       ['Services', 'We provide UPSC mentorship programs, study plans, resources and a book store. Mentorship outcomes depend on your own effort; we do not guarantee selection in any examination.'],
-      ['Accounts', 'You are responsible for keeping your login credentials confidential and for all activity under your account. Provide accurate name, email, phone and delivery details.'],
+      ['Accounts', 'You are responsible for keeping your login credentials confidential and for all activity under your account. Provide an accurate name, email and mobile number.'],
       ['Payments', 'All prices are in Indian Rupees (INR). Payments are processed securely by Razorpay. We never store your card or UPI details.'],
       ['Content', 'Study material, videos and documents shared in mentorship programs are for your personal use only and may not be copied, resold or redistributed.'],
+      ['Digital books', 'Each PDF book is licensed to one buyer for personal study. The buyer’s mobile number is printed on every page. Sharing, uploading, reselling or removing the mark is not allowed and may lead to the licence being cancelled.'],
       ['Changes', 'We may update these terms from time to time. Continued use of the website after changes means you accept the updated terms.'],
       ['Governing law', 'These terms are governed by the laws of India. Disputes are subject to the jurisdiction of courts in Hyderabad, Telangana.'],
     ],
@@ -21,9 +22,9 @@ const POLICIES: Record<string, { title: string; sections: Section[] }> = {
   privacy: {
     title: 'Privacy Policy',
     sections: [
-      ['What we collect', 'Name, email, phone number, delivery address, and order/payment references needed to provide mentorship and deliver books. Payment details are collected directly by Razorpay, not by us.'],
-      ['How we use it', 'To create your account, deliver services and books, send order confirmations, invoices and important updates, and respond to your queries.'],
-      ['Sharing', 'We share data only with service providers needed to run the service (Razorpay for payments, courier partners for delivery, email providers). We never sell your data.'],
+      ['What we collect', 'Name, email, mobile number and order/payment references needed to provide mentorship and deliver books. When you download a free sample we also record which book you chose. Payment details are collected directly by Razorpay, not by us.'],
+      ['How we use it', 'To create your account, deliver services and books, print your mobile number on the PDF books you buy (to license them to you), send order confirmations, invoices and important updates, and respond to your queries. We send promotional updates only if you opted in.'],
+      ['Sharing', 'We share data only with service providers needed to run the service (Razorpay for payments, email providers). We never sell your data.'],
       ['Security', 'Passwords are stored hashed, connections are encrypted, and access to data is restricted to authorised staff.'],
       ['Your rights', `You can ask us to access, correct or delete your personal data by writing to ${EMAIL}.`],
     ],
@@ -31,21 +32,22 @@ const POLICIES: Record<string, { title: string; sections: Section[] }> = {
   refund: {
     title: 'Cancellation & Refund Policy',
     sections: [
-      ['Books — before shipping', 'You can cancel a book order from My Orders any time before it is shipped. A full refund is initiated immediately to the original payment method.'],
-      ['Books — damaged or wrong item', `If you receive a damaged, defective or wrong book, email ${EMAIL} within 7 days of delivery with photos and your order number. We will send a replacement or issue a full refund.`],
+      ['Digital books (PDF)', 'Our books are digital PDFs delivered instantly after payment, so orders cannot be cancelled once paid. Please download the free sample first to check the book.'],
+      ['Digital books — problems', `If a PDF does not open, is incomplete, or you were charged twice, email ${EMAIL} within 7 days with your order number. We will fix the file or refund you in full.`],
       ['Mentorship plans', `Mentorship plans and study blueprints are digital services. Refund requests made within 48 hours of purchase, before any session or material is delivered, are fully refunded. After that, plans are non-refundable.`],
       ['Duplicate or failed payments', 'If money was debited but your order or plan was not confirmed, the amount is refunded automatically.'],
       ['Refund timeline', 'Approved refunds are credited to the original payment method within 5–7 working days, depending on your bank.'],
     ],
   },
   shipping: {
-    title: 'Shipping & Delivery Policy',
+    title: 'Delivery Policy (Digital Books)',
     sections: [
-      ['Coverage', 'We deliver across India through trusted courier partners and India Post.'],
-      ['Dispatch & delivery time', 'Orders are dispatched within 1–2 working days. Delivery usually takes 3–7 working days depending on your location.'],
-      ['Shipping charges', 'Free delivery on orders of ₹499 and above. A flat ₹49 delivery charge applies to smaller orders.'],
-      ['Tracking', 'Once shipped, you receive the courier name and tracking number by email and in My Orders.'],
-      ['Invoice', 'A GST invoice (books are GST-exempt under HSN 4901) is available in My Orders after payment and is emailed on delivery.'],
+      ['What we deliver', 'All books in our store are digital PDFs. Nothing is shipped by post or courier, and there are no delivery charges.'],
+      ['Delivery time', 'Instant. As soon as your payment is confirmed, your books appear in My Orders, ready to download.'],
+      ['How to download', 'Log in and open My Orders. You can download your books again at any time from the same page.'],
+      ['Your personal copy', 'Each PDF is prepared for you with your mobile number printed on every page. The first download of a book can take a few seconds.'],
+      ['Problems', `If a download fails or a file does not open, email ${EMAIL} with your order number and we will fix it.`],
+      ['Invoice', 'Your invoice is available in My Orders right after payment.'],
     ],
   },
 };

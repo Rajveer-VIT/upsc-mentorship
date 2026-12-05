@@ -19,6 +19,27 @@ public class BookConfiguration : IEntityTypeConfiguration<Book>
         b.Property(x => x.Price).HasPrecision(18, 2);
         b.Property(x => x.Mrp).HasPrecision(18, 2);
         b.HasIndex(x => new { x.IsActive, x.Category });
+        b.Ignore(x => x.FileKey);
+        b.Property(x => x.Kind).HasMaxLength(20).HasDefaultValue("Book");
+        b.Property(x => x.BookType).HasMaxLength(100);
+        b.Property(x => x.Exam).HasMaxLength(20);
+        b.Property(x => x.Badge).HasMaxLength(100);
+        b.Property(x => x.Promise).HasMaxLength(500);
+        b.Property(x => x.FileFolder).HasMaxLength(200);
+        b.Property(x => x.SeoTitle).HasMaxLength(300);
+        b.Property(x => x.MetaDescription).HasMaxLength(500);
+    }
+}
+
+public class SampleLeadConfiguration : IEntityTypeConfiguration<SampleLead>
+{
+    public void Configure(EntityTypeBuilder<SampleLead> b)
+    {
+        b.Property(x => x.BookTitle).HasMaxLength(300);
+        b.Property(x => x.Name).HasMaxLength(150);
+        b.Property(x => x.Email).HasMaxLength(256);
+        b.Property(x => x.Phone).HasMaxLength(20);
+        b.HasIndex(x => x.CreatedAt);
     }
 }
 

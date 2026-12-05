@@ -36,8 +36,11 @@ public class ExceptionMiddleware
         context.Response.ContentType = "application/json";
         context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
 
-        var response = ApiResponse<object>.Failure(
-            "Something went wrong. Please try again in a moment."); // details are logged, never sent to clients
+        // Details are logged, never sent to clients — except on a developer's own machine.
+        var isDev = context.RequestServices.GetService<IHostEnvironment>()?.IsDevelopment() == true;
+        var response = ApiResponse<object>.Failure(isDev
+            ? $"DEV: {exception.GetBaseException().Message}"
+            : "Something went wrong. Please try again in a moment.");
 
         var json = JsonSerializer.Serialize(response, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
         return context.Response.WriteAsync(json);

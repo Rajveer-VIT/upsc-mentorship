@@ -30,3 +30,14 @@ appsettings.Secrets.json
 # Publish output (regenerate: dotnet publish backend/src/Api -c Release -o publish)
 publish/
 _old_publish_output/
+
+# Book PDFs are NEVER committed (paid content). Copy them to the server's Storage/Books separately.
+frontend/Books/
+backend/src/Api/Storage/Books/**/*.pdf
+backend/src/Api/Storage/Watermarked/
+*.pdf
+
+# local dev database
+*.db
+*.db-shm
+*.db-wal

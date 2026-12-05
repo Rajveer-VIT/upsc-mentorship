@@ -14,14 +14,21 @@ namespace UpscMentorship.Api.Extensions;
 /// </summary>
 public static class ServiceCollectionExtensions
 {
+    public static bool IsSqlite(IConfiguration configuration) =>
+        string.Equals(configuration["DatabaseProvider"], "Sqlite", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// Registers database context and related services.
     /// </summary>
     public static IServiceCollection AddInfrastructureServices(this IServiceCollection services, IConfiguration configuration)
     {
+        // DatabaseProvider=Sqlite → local file DB for development (set in appsettings.Development.json).
         services.AddDbContext<AppDbContext>(options =>
-            options.UseSqlServer(configuration.GetConnectionString("DefaultConnection"),
-                sql => sql.EnableRetryOnFailure(3)));
+        {
+            var cs = configuration.GetConnectionString("DefaultConnection");
+            if (IsSqlite(configuration)) options.UseSqlite(cs);
+            else options.UseSqlServer(cs, sql => sql.EnableRetryOnFailure(3));
+        });
             
         // Repositories and external services
         services.AddScoped<IUserRepository, UserRepository>();
@@ -72,13 +79,22 @@ public static class ServiceCollectionExtensions
     /// </summary>
     public static IServiceCollection AddCorsPolicy(this IServiceCollection services, IConfiguration configuration)
     {
-        var allowedOrigins = configuration.GetSection("AllowedOrigins").Get<string[]>() ?? Array.Empty<string>();
+        var allowedOrigins = (configuration.GetSection("AllowedOrigins").Get<string[]>() ?? Array.Empty<string>())
+            .Select(o => o.TrimEnd('/')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // Host suffixes for Vercel preview deployments, e.g. "-rajveer-singhs-projects-498636d3.vercel.app".
+        // Keep these specific to your own Vercel team so other people's sites cannot call the API.
+        var allowedSuffixes = configuration.GetSection("AllowedOriginSuffixes").Get<string[]>() ?? Array.Empty<string>();
+
+        bool IsAllowed(string origin) =>
+            allowedOrigins.Contains(origin.TrimEnd('/')) ||
+            (Uri.TryCreate(origin, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps &&
+             allowedSuffixes.Any(s => u.Host.EndsWith(s, StringComparison.OrdinalIgnoreCase)));
 
         services.AddCors(options =>
         {
             options.AddPolicy("AllowFrontend",
                 builder => builder
-                    .WithOrigins(allowedOrigins)
+                    .SetIsOriginAllowed(IsAllowed)
                     .AllowAnyMethod()
                     .AllowAnyHeader()
                     .AllowCredentials());

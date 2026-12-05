@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
+/** A digital (PDF) book or a bundle of books. */
 export interface Book {
   id: string;
   title: string;
@@ -16,6 +17,21 @@ export interface Book {
   mrp: number;
   stock: number;
   isActive: boolean;
+  kind?: 'Book' | 'Bundle';
+  bookType?: string;
+  exam?: string;
+  badge?: string;
+  promise?: string;
+  features?: string;
+  includes?: string;
+  pages?: number;
+  samplePages?: number;
+  fileFolder?: string;
+  fileKey?: string;
+  bundleSlugs?: string;
+  seoTitle?: string;
+  metaDescription?: string;
+  sortOrder?: number;
 }
 
 export interface CartLine {
@@ -25,7 +41,8 @@ export interface CartLine {
   price: number;
   mrp: number;
   stock: number;
-  quantity: number;
+  quantity: number; // always 1 for digital books
+  bookType?: string;
 }
 
 interface CartState {
@@ -36,46 +53,48 @@ interface CartState {
   clear: () => void;
 }
 
-const MAX_QTY = 10;
-
 export const useCart = create<CartState>()(
   persist(
     (set) => ({
       lines: [],
-      add: (b, qty = 1) =>
-        set((s) => {
-          const cap = Math.min(MAX_QTY, b.stock);
-          const existing = s.lines.find((l) => l.bookId === b.id);
-          if (existing) {
-            return { lines: s.lines.map((l) => (l.bookId === b.id ? { ...l, quantity: Math.min(cap, l.quantity + qty) } : l)) };
-          }
-          return {
-            lines: [...s.lines, { bookId: b.id, title: b.title, imageUrl: b.imageUrl, price: b.price, mrp: b.mrp, stock: b.stock, quantity: Math.min(cap, qty) }],
-          };
-        }),
-      setQty: (bookId, qty) =>
-        set((s) => ({
-          lines: s.lines.map((l) => (l.bookId === bookId ? { ...l, quantity: Math.max(1, Math.min(qty, MAX_QTY, l.stock)) } : l)),
-        })),
+      add: (b) =>
+        set((s) =>
+          s.lines.some((l) => l.bookId === b.id)
+            ? s
+            : { lines: [...s.lines, { bookId: b.id, title: b.title, imageUrl: b.imageUrl, price: b.price, mrp: b.mrp, stock: 1, quantity: 1, bookType: b.kind === 'Bundle' ? 'Bundle' : b.bookType }] }
+        ),
+      setQty: () => {}, // digital: one licence per book
       remove: (bookId) => set((s) => ({ lines: s.lines.filter((l) => l.bookId !== bookId) })),
       clear: () => set({ lines: [] }),
     }),
-    { name: 'upsc_cart' }
+    {
+      name: 'upsc_cart',
+      version: 2,
+      migrate: () => ({ lines: [] }) as unknown as CartState, // drop old physical-book carts
+    }
   )
 );
 
-export const FREE_SHIPPING_ABOVE = 499; // keep in sync with OrdersController
-export const SHIPPING_FEE = 49;
+export const FREE_SHIPPING_ABOVE = 0; // digital: no shipping
+export const SHIPPING_FEE = 0;
 
 export function cartTotals(lines: CartLine[]) {
-  const subtotal = lines.reduce((s, l) => s + l.price * l.quantity, 0);
-  const mrpTotal = lines.reduce((s, l) => s + l.mrp * l.quantity, 0);
-  const shipping = subtotal === 0 || subtotal >= FREE_SHIPPING_ABOVE ? 0 : SHIPPING_FEE;
-  return { subtotal, mrpTotal, savings: mrpTotal - subtotal, shipping, total: subtotal + shipping, count: lines.reduce((s, l) => s + l.quantity, 0) };
+  const subtotal = lines.reduce((s, l) => s + l.price, 0);
+  const mrpTotal = lines.reduce((s, l) => s + l.mrp, 0);
+  return { subtotal, mrpTotal, savings: mrpTotal - subtotal, shipping: 0, total: subtotal, count: lines.length };
 }
 
-/** Estimated delivery date (dispatch + transit), e.g. "Fri, 8 Nov". */
+/** @deprecated physical delivery estimate (kept for old imports). */
 export const deliveryBy = (days = 5) =>
   new Date(Date.now() + days * 86400000).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
 
 export const discountPct = (price: number, mrp: number) => (mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0);
+
+export const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
+
+/** Gallery images 1–5 for a book, from frontend/public/books/<folder>/. */
+const GALLERY = ['cover', 'contents', 'inside', 'visuals', 'revision'];
+export const galleryImages = (b: Pick<Book, 'fileFolder' | 'fileKey' | 'imageUrl'>) =>
+  b.fileFolder && b.fileKey ? GALLERY.map((g, i) => `/books/${b.fileFolder}/${i + 1}_${g}_${b.fileKey}.jpg`) : [b.imageUrl];
+
+export const splitLines = (s?: string) => (s ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
