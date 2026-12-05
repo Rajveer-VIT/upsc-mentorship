@@ -166,7 +166,7 @@ public class OrdersController : ControllerBase
         if (order is null) return NotFound(ApiResponse<object>.Failure("Order not found."));
         if (order.Status is not (OrderStatus.Paid or OrderStatus.Shipped or OrderStatus.Delivered)) return Ok(ApiResponse<object>.Ok(Array.Empty<object>()));
         var books = await OrderBooks(order, ct);
-        return Ok(ApiResponse<object>.Ok(books.Select(b => new { bookId = b.Id, b.Title, b.BookType, b.ImageUrl, b.Pages, ready = _files.FullPath(b) != null })));
+        return Ok(ApiResponse<object>.Ok(books.Select(b => new { bookId = b.Id, b.Title, b.BookType, b.ImageUrl, b.Pages, ready = _files.HasFull(b) })));
     }
 
     /// <summary>Streams the buyer's personal copy: mobile number watermarked on every page, copy/print locked.</summary>

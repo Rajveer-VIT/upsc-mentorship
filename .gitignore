@@ -31,11 +31,12 @@ appsettings.Secrets.json
 publish/
 _old_publish_output/
 
-# Book PDFs are NEVER committed (paid content). Copy them to the server's Storage/Books separately.
+# Book PDFs: committed ONLY under backend/src/Api/Storage/Books, and ONLY while this repo is PRIVATE.
+# They are paid content; never make this repo public while they are in it.
 frontend/Books/
-backend/src/Api/Storage/Books/**/*.pdf
 backend/src/Api/Storage/Watermarked/
 *.pdf
+!backend/src/Api/Storage/Books/**/*.pdf
 
 # local dev database
 *.db

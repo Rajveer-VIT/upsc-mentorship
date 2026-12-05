@@ -20,7 +20,9 @@ namespace UpscMentorship.Api.Services;
 public class BookFileService
 {
     private readonly string _root, _cache;
+    private readonly string? _remoteBase, _remoteToken;
     private readonly bool _allowPrint;
+    private static readonly HttpClient Remote = new() { Timeout = TimeSpan.FromMinutes(2) };
     private readonly ILogger<BookFileService> _log;
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> Locks = new();
 
@@ -30,18 +32,61 @@ public class BookFileService
         _root = cfg["BookStorage:Path"] is { Length: > 0 } p ? p : Path.Combine(env.ContentRootPath, "Storage", "Books");
         _cache = cfg["BookStorage:CachePath"] is { Length: > 0 } c ? c : Path.Combine(Path.GetTempPath(), "upsc-watermarked");
         _allowPrint = cfg.GetValue("BookStorage:AllowPrint", false);
+        _remoteBase = cfg["BookStorage:RemoteBaseUrl"] is { Length: > 0 } rb ? rb.TrimEnd('/') : null;
+        _remoteToken = cfg["BookStorage:RemoteToken"] is { Length: > 0 } rt ? rt : null;
         Directory.CreateDirectory(_cache);
         WatermarkFont.EnsureRegistered();
     }
 
-    public string? FullPath(Book b) => FileOf(b, "FULL_BOOK");
-    public string? SamplePath(Book b) => FileOf(b, "FREE_SAMPLE");
+    /// <summary>True when the PDF is on this server or can be fetched from the private remote store.</summary>
+    public bool HasFull(Book b) => Available(b, "FULL_BOOK");
+    public bool HasSample(Book b) => Available(b, "FREE_SAMPLE");
+    /// <summary>Local path of the PDF, downloading it from the private remote store first if needed.</summary>
+    public Task<string?> FullAsync(Book b, CancellationToken ct) => EnsureLocalAsync(b, "FULL_BOOK", ct);
+    public Task<string?> SampleAsync(Book b, CancellationToken ct) => EnsureLocalAsync(b, "FREE_SAMPLE", ct);
 
-    private string? FileOf(Book b, string suffix)
+    private string? LocalPath(Book b, string suffix)
     {
         if (string.IsNullOrWhiteSpace(b.FileFolder) || b.FileFolder.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || b.FileFolder.Contains("..")) return null;
-        var path = Path.Combine(_root, b.FileFolder, $"UPSCwithEshwar_{b.FileKey}_{suffix}.pdf");
-        return File.Exists(path) ? path : null;
+        return Path.Combine(_root, b.FileFolder, FileName(b, suffix));
+    }
+    private static string FileName(Book b, string suffix) => $"UPSCwithEshwar_{b.FileKey}_{suffix}.pdf";
+    private bool Available(Book b, string suffix) => LocalPath(b, suffix) is { } p && (File.Exists(p) || _remoteBase is not null);
+
+    /// <summary>
+    /// Optional private remote store, so hosts without a persistent disk (e.g. Render free) still serve the PDFs.
+    /// BookStorage:RemoteBaseUrl  e.g. https://raw.githubusercontent.com/OWNER/PRIVATE-REPO/main  (files at {base}/{folder}/{file})
+    /// BookStorage:RemoteToken    read-only token for that private repo (sent as a Bearer token).
+    /// Each PDF is fetched on its first request and kept on local disk until the next restart.
+    /// </summary>
+    private async Task<string?> EnsureLocalAsync(Book b, string suffix, CancellationToken ct)
+    {
+        if (LocalPath(b, suffix) is not { } path) return null;
+        if (File.Exists(path)) return path;
+        if (_remoteBase is null) return null;
+
+        var gate = Locks.GetOrAdd(path, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (File.Exists(path)) return path;
+            var url = $"{_remoteBase}/{Uri.EscapeDataString(b.FileFolder!)}/{Uri.EscapeDataString(FileName(b, suffix))}";
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            if (_remoteToken is not null) req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _remoteToken);
+            using var res = await Remote.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!res.IsSuccessStatusCode)
+            {
+                _log.LogWarning("Remote PDF {File} not available: HTTP {Status}", FileName(b, suffix), (int)res.StatusCode);
+                return null;
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var tmp = path + ".part";
+            await using (var fs = File.Create(tmp)) await res.Content.CopyToAsync(fs, ct);
+            File.Move(tmp, path, overwrite: true);
+            _log.LogInformation("Fetched {File} from remote store ({Kb} KB)", FileName(b, suffix), new FileInfo(path).Length / 1024);
+            return path;
+        }
+        finally { gate.Release(); }
     }
 
     public static string DownloadName(Book b) => $"UPSCwithEshwar_{b.FileKey ?? b.Slug}.pdf";
@@ -49,7 +94,7 @@ public class BookFileService
     /// <summary>Returns the path of the buyer's watermarked copy, creating (and caching) it on first request.</summary>
     public async Task<string?> GetWatermarkedAsync(Book book, Order order, string phone, string name, CancellationToken ct)
     {
-        var src = FullPath(book);
+        var src = await FullAsync(book, ct);
         if (src is null) return null;
 
         var srcStamp = File.GetLastWriteTimeUtc(src).Ticks;

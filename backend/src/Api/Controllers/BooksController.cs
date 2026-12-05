@@ -48,7 +48,7 @@ public class BooksController : ControllerBase
 
         var book = await _db.Books.AsNoTracking().FirstOrDefaultAsync(b => b.Slug == slug && b.IsActive && b.Kind == "Book", ct);
         if (book is null) return NotFound(ApiResponse<object>.Failure("Book not found."));
-        var path = _files.SamplePath(book);
+        var path = await _files.SampleAsync(book, ct);
         if (path is null) return NotFound(ApiResponse<object>.Failure("The free sample for this book will be available soon."));
 
         _db.SampleLeads.Add(new SampleLead { BookId = book.Id, BookTitle = book.Title, Name = r.Name.Trim(), Email = r.Email!.Trim(), Phone = r.Phone!.Trim(), Consent = r.Consent });
@@ -79,7 +79,7 @@ public class BooksController : ControllerBase
     public async Task<IActionResult> Files(CancellationToken ct)
     {
         var books = await _db.Books.AsNoTracking().Where(b => b.Kind == "Book" && b.FileFolder != null).OrderBy(b => b.SortOrder).ToListAsync(ct);
-        return Ok(ApiResponse<object>.Ok(books.Select(b => new { b.Id, b.Title, b.FileFolder, full = _files.FullPath(b) != null, sample = _files.SamplePath(b) != null })));
+        return Ok(ApiResponse<object>.Ok(books.Select(b => new { b.Id, b.Title, b.FileFolder, full = _files.HasFull(b), sample = _files.HasSample(b) })));
     }
 
     [HttpGet("{idOrSlug}")]
