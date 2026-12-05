@@ -156,9 +156,10 @@ public class BookFileService
         sec.PermitFullQualityPrint = _allowPrint;
 
         doc.Info.Title = $"{doc.Info.Title} (licensed to {phone})".Trim();
+        var pages = doc.PageCount; // read before Save: PDFsharp forbids touching a saved document
         doc.Save(dest);
         _log.LogInformation("Watermarked {File} for order {Order} ({Pages} pages, {Ms} ms)",
-            Path.GetFileName(src), orderNo, doc.PageCount, (int)(DateTime.UtcNow - started).TotalMilliseconds);
+            Path.GetFileName(src), orderNo, pages, (int)(DateTime.UtcNow - started).TotalMilliseconds);
     }
 
     /// <summary>PDFsharp needs an explicit font on Linux. Uses Fonts/*.ttf next to the app, else a system font.</summary>
