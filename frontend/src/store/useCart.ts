@@ -97,4 +97,7 @@ const GALLERY = ['cover', 'contents', 'inside', 'visuals', 'revision'];
 export const galleryImages = (b: Pick<Book, 'fileFolder' | 'fileKey' | 'imageUrl'>) =>
   b.fileFolder && b.fileKey ? GALLERY.map((g, i) => `/books/${b.fileFolder}/${i + 1}_${g}_${b.fileKey}.jpg`) : [b.imageUrl];
 
+/** Portrait front cover (0_book_cover_*) that sits next to a book's 3D gallery image (1_cover_*). Other URLs are unchanged. */
+export const flatCover = (url: string) => (url ?? '').replace('/1_cover_', '/0_book_cover_');
+
 export const splitLines = (s?: string) => (s ?? '').split('\n').map((x) => x.trim()).filter(Boolean);

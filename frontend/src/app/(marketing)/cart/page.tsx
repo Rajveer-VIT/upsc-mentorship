@@ -46,7 +46,7 @@ export default function CartPage() {
           <ul className="divide-y divide-slate-100">
             {lines.map((l) => (
               <li key={l.bookId} className="flex gap-4 py-4">
-                <div className="w-20 shrink-0"><BookCover src={l.imageUrl} title={l.title} subtitle={l.bookType} className="rounded-lg bg-slate-50" /></div>
+                <div className="w-20 shrink-0"><BookCover flat src={l.imageUrl} title={l.title} subtitle={l.bookType} className="rounded-lg bg-slate-50" /></div>
                 <div className="flex-1 min-w-0">
                   <p className="font-medium text-slate-900 line-clamp-2">{l.title}</p>
                   {l.bookType && <p className="mt-1 text-xs text-slate-500">{l.bookType} · PDF</p>}

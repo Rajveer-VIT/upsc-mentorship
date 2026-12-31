@@ -6,6 +6,7 @@ import { CheckCircle2, ChevronLeft, Download, FileText, Loader2, Lock, Truck } f
 import { api } from '@/lib/api';
 import { OrderDto, OrderDownload, openInvoice, isDigitalOrder, downloadBook } from '@/lib/orders';
 import { BookCover } from '@/features/books/components/BookCover';
+import { flatCover } from '@/store/useCart';
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 const fmt = (d?: string) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
@@ -57,7 +58,7 @@ function DigitalOrder({ o, placed }: { o: OrderDto; placed: boolean }) {
             <ul className="divide-y divide-slate-100">
               {list.map((d) => (
                 <li key={d.bookId} className="flex items-center gap-4 py-3">
-                  <div className="w-14 shrink-0"><BookCover src={d.imageUrl} title={d.title} subtitle={d.bookType} className="rounded bg-slate-50" /></div>
+                  <div className="w-14 shrink-0"><BookCover flat src={d.imageUrl} title={d.title} subtitle={d.bookType} className="rounded bg-slate-50" /></div>
                   <div className="flex-1 min-w-0"><p className="text-sm font-medium line-clamp-2">{d.title}</p><p className="text-xs text-slate-500">{d.bookType}{d.pages ? ` · ${d.pages} pages` : ''}</p></div>
                   {d.ready ? (
                     <button onClick={() => get(d)} disabled={busy !== null} className="shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-gold px-3 py-2 text-sm font-semibold text-white hover:bg-gold-dark disabled:opacity-60">
@@ -158,7 +159,7 @@ export default function OrderDetailsPage({ params }: { params: Promise<{ id: str
           {o.items.map((it) => (
             <li key={it.bookId} className="flex items-center gap-4 py-3">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={it.imageUrl} alt="" className="h-20 w-14 object-contain bg-slate-50 rounded shrink-0" />
+              <img src={flatCover(it.imageUrl)} alt="" className="h-20 w-14 object-contain bg-slate-50 rounded shrink-0" />
               <div className="flex-1 min-w-0"><p className="text-sm font-medium line-clamp-2">{it.title}</p><p className="text-xs text-slate-500">Qty {it.quantity} × {inr(it.unitPrice)}</p></div>
               <p className="text-sm font-semibold">{inr(it.unitPrice * it.quantity)}</p>
             </li>

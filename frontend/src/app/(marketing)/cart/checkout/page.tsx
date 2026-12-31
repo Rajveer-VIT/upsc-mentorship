@@ -169,7 +169,7 @@ export default function CheckoutPage() {
                 <ul className="divide-y divide-slate-100">
                   {lines.map((l) => (
                     <li key={l.bookId} className="flex gap-4 py-3">
-                      <div className="w-14 shrink-0"><BookCover src={l.imageUrl} title={l.title} subtitle={l.bookType} className="rounded bg-slate-50" /></div>
+                      <div className="w-14 shrink-0"><BookCover flat src={l.imageUrl} title={l.title} subtitle={l.bookType} className="rounded bg-slate-50" /></div>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium line-clamp-2">{l.title}</p>
                         <p className="text-xs text-slate-500 mt-1">{l.bookType ?? 'PDF'} · Download right after payment</p>

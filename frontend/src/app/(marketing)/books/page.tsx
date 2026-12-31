@@ -28,8 +28,8 @@ function BookCard({ book }: { book: Book }) {
   return (
     <div className="group flex flex-col rounded-2xl bg-white border border-slate-200 overflow-hidden hover:shadow-xl transition-shadow">
       <Link href={`/books/${book.slug}`} className="relative block bg-slate-50 p-3 sm:p-4">
-        {book.badge && <span className="absolute left-3 top-3 z-10 rounded-full bg-gold px-2.5 py-1 text-[10px] sm:text-xs font-bold text-white">{book.badge}</span>}
-        <BookCover src={book.imageUrl} title={book.title} subtitle={book.bookType} className="transition-transform group-hover:scale-[1.03]" />
+        {book.badge && <span className="mb-2.5 inline-block rounded-full bg-gold px-2.5 py-1 text-[10px] sm:text-xs font-bold text-white">{book.badge}</span>}
+        <BookCover flat src={book.imageUrl} title={book.title} subtitle={book.bookType} className="transition-transform group-hover:scale-[1.03]" />
       </Link>
       <div className="flex flex-1 flex-col p-4 sm:p-5 border-t border-slate-100">
         <p className="text-[11px] font-bold uppercase tracking-wider text-gold line-clamp-1">{bundle ? (book.bookType === 'Combo' ? `Combo · ${book.badge ?? ''}` : `Bundle · ${book.badge ?? ''}`) : `${book.exam ?? ''} · ${book.bookType ?? ''}`}</p>

@@ -33,7 +33,7 @@ export const BooksTeaser = () => {
             const off = discountPct(b.price, b.mrp);
             return (
               <Link key={b.id} href={`/books/${b.slug}`} className="snap-start shrink-0 w-44 md:w-auto rounded-2xl bg-white border border-slate-200 overflow-hidden hover:shadow-lg transition-shadow">
-                <div className="bg-slate-50 p-3"><BookCover src={b.imageUrl} title={b.title} subtitle={b.bookType} /></div>
+                <div className="bg-slate-50 p-3"><BookCover flat src={b.imageUrl} title={b.title} subtitle={b.bookType} /></div>
                 <div className="p-4 border-t border-slate-100">
                   <p className="text-sm font-medium text-slate-900 line-clamp-2 min-h-[2.5rem]">{b.title}</p>
                   <p className="mt-2"><b>₹{b.price.toLocaleString('en-IN')}</b>{off > 0 && <span className="ml-2 text-xs text-slate-400 line-through">₹{b.mrp}</span>}</p>

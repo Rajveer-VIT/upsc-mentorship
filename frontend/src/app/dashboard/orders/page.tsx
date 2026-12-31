@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { CheckCircle2, Download, FileText, Package } from 'lucide-react';
 import { api } from '@/lib/api';
-import { deliveryBy } from '@/store/useCart';
+import { deliveryBy, flatCover } from '@/store/useCart';
 import { OrderDto, openInvoice, isDigitalOrder } from '@/lib/orders';
 
 const STEPS = ['Paid', 'Shipped', 'Delivered'];
@@ -73,7 +73,7 @@ export default function MyOrdersPage() {
                 {o.items.map((it) => (
                   <li key={it.bookId} className="flex items-center gap-3">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={it.imageUrl} alt="" className="h-14 w-10 object-contain bg-slate-50 rounded" />
+                    <img src={flatCover(it.imageUrl)} alt="" className="h-14 w-10 object-contain bg-slate-50 rounded" />
                     <span className="flex-1 min-w-0 text-sm line-clamp-2">{it.title}</span>
                     <span className="text-sm text-slate-500 shrink-0">× {it.quantity}</span>
                   </li>
