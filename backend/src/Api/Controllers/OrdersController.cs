@@ -29,7 +29,7 @@ public class OrdersController : ControllerBase
     public record CartItem(Guid BookId, int Quantity);
     /// <summary>Digital books: only name + mobile are needed. The mobile number is printed on every page of the PDF.</summary>
     public record Address(string Name, string Phone, string? Line1 = null, string? Line2 = null, string? City = null, string? State = null, string? Pincode = null);
-    public record CreateOrderRequest(List<CartItem> Items, Address Address);
+    public record CreateOrderRequest(List<CartItem> Items, Address Address, string? CouponCode = null);
     public record VerifyRequest(string RazorpayOrderId, string RazorpayPaymentId, string RazorpaySignature);
     public record StatusRequest(
         [property: System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))] OrderStatus Status,
@@ -49,6 +49,11 @@ public class OrdersController : ControllerBase
         if (!System.Text.RegularExpressions.Regex.IsMatch(a.Phone?.Trim() ?? "", @"^[6-9]\d{9}$")) return BadRequest(ApiResponse<object>.Failure("Enter a valid 10-digit mobile number."));
         if (!_razorpay.IsConfigured) return StatusCode(500, ApiResponse<object>.Failure("Payment gateway is not configured."));
 
+        // The code is checked here at order time, so an expired or made-up code can never lower the price.
+        var coupon = UpscMentorship.Api.Services.Coupons.Find(r.CouponCode, DateTimeOffset.UtcNow);
+        if (coupon is null && !string.IsNullOrWhiteSpace(r.CouponCode))
+            return BadRequest(ApiResponse<object>.Failure("This coupon code is not valid or has expired. Please remove it and try again."));
+
         var ids = r.Items.Select(i => i.BookId).Distinct().ToList();
         var books = await _db.Books.Where(b => ids.Contains(b.Id) && b.IsActive && (b.FileFolder != null || b.Kind == "Bundle")).ToListAsync(ct);
         if (books.Count != ids.Count) return BadRequest(ApiResponse<object>.Failure("Some books in your cart are no longer available."));
@@ -64,7 +69,7 @@ public class OrdersController : ControllerBase
         };
         order.Subtotal = order.Items.Sum(i => i.UnitPrice);
         order.ShippingFee = 0;
-        order.Total = order.Subtotal;
+        order.Total = order.Subtotal - (coupon?.DiscountOn(order.Subtotal) ?? 0); // discount = Subtotal + ShippingFee - Total
 
         try { order.RazorpayOrderId = await _razorpay.CreateOrderAsync(order.Total, order.OrderNumber, ct); }
         catch (Exception ex)
@@ -398,7 +403,7 @@ public class OrdersController : ControllerBase
                   <table class="items"><tr><th>#</th><th>Description</th><th class="c">Qty</th><th class="r">Unit price</th><th class="r">Amount</th></tr>{rows}</table>
                   <table style="margin-left:auto;margin-top:8px;min-width:260px" class="tot">
                     <tr><td>Subtotal</td><td class="r">{M(o.Subtotal)}</td></tr>
-                    
+                    {(o.Subtotal + o.ShippingFee > o.Total ? $"<tr><td>Coupon discount</td><td class='r'>- {M(o.Subtotal + o.ShippingFee - o.Total)}</td></tr>" : "")}
                     <tr><td class="m">Inclusive of all taxes</td><td></td></tr>
                     <tr class="grand"><td>Total paid</td><td class="r">{M(o.Total)}</td></tr>
                   </table>

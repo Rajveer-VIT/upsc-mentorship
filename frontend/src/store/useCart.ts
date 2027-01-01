@@ -47,6 +47,8 @@ export interface CartLine {
 
 interface CartState {
   lines: CartLine[];
+  coupon?: string; // applied code; only counts while that offer is running (see lib/offer.ts)
+  setCoupon: (code?: string) => void;
   add: (b: Book, qty?: number) => void;
   setQty: (bookId: string, qty: number) => void;
   remove: (bookId: string) => void;
@@ -57,6 +59,7 @@ export const useCart = create<CartState>()(
   persist(
     (set) => ({
       lines: [],
+      setCoupon: (coupon) => set({ coupon }),
       add: (b) =>
         set((s) =>
           s.lines.some((l) => l.bookId === b.id)
@@ -65,7 +68,7 @@ export const useCart = create<CartState>()(
         ),
       setQty: () => {}, // digital: one licence per book
       remove: (bookId) => set((s) => ({ lines: s.lines.filter((l) => l.bookId !== bookId) })),
-      clear: () => set({ lines: [] }),
+      clear: () => set({ lines: [], coupon: undefined }),
     }),
     {
       name: 'upsc_cart',

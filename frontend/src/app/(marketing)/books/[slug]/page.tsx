@@ -9,6 +9,7 @@ import { api } from '@/lib/api';
 import { API_BASE_URL } from '@/lib/constants';
 import { Book, useCart, discountPct, inr, galleryImages, splitLines } from '@/store/useCart';
 import { BookCover } from '@/features/books/components/BookCover';
+import { couponDiscount, lastDay, useOffer } from '@/lib/offer';
 
 const COMMON_ROWS: [string, string][] = [
   ['Provider', 'UPSC with Eshwar'],
@@ -97,6 +98,9 @@ export default function BookDetailPage({ params }: { params: Promise<{ slug: str
   const router = useRouter();
   const add = useCart((s) => s.add);
   const cartLines = useCart((s) => s.lines);
+  const offer = useOffer();
+  const coupon = useCart((s) => s.coupon);
+  const setCoupon = useCart((s) => s.setCoupon);
   const [all, setAll] = useState<Book[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [img, setImg] = useState(0);
@@ -185,6 +189,12 @@ export default function BookDetailPage({ params }: { params: Promise<{ slug: str
               </>}
             </div>
             <p className="mt-1 text-xs text-slate-500">Inclusive of all taxes · Digital PDF{book.pages ? ` · ${book.pages} pages` : ''} · Instant download</p>
+            {offer && (
+              <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-[#d8bd7a] bg-[#fdf7e6] px-4 py-3 text-sm text-[#3a2410]">
+                <p><b className="text-[#a32a17]">{inr(book.price - couponDiscount(book.price, offer.percent))} with code {offer.code}</b><br />{offer.percent}% off till {lastDay(offer)}</p>
+                <button onClick={() => setCoupon(offer.code)} disabled={coupon === offer.code} className="shrink-0 rounded-lg bg-black px-4 py-2 font-semibold text-[#f6d98b]">{coupon === offer.code ? 'Applied' : 'Apply'}</button>
+              </div>
+            )}
 
             <div className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-2 gap-2 border-t border-slate-200 bg-white p-3 md:static md:mt-6 md:border-0 md:p-0 md:gap-3">
               <button onClick={() => { if (inCart) return router.push('/cart'); add(book); toast.success('Added to cart'); }}

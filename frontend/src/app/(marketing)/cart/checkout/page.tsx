@@ -6,7 +6,8 @@ import { useRouter } from 'next/navigation';
 import { Check, Loader2, Lock, UserCheck } from 'lucide-react';
 import { api, ApiError, warmUpApi } from '@/lib/api';
 import { loadRazorpay, openRazorpay, RazorpayResponse } from '@/lib/razorpay';
-import { useCart, cartTotals } from '@/store/useCart';
+import { useCart } from '@/store/useCart';
+import { useCartTotals } from '@/lib/offer';
 import { PriceSummary } from '@/features/books/components/PriceSummary';
 import { BookCover } from '@/features/books/components/BookCover';
 
@@ -53,7 +54,7 @@ export default function CheckoutPage() {
       .catch((e) => { if (e instanceof ApiError && e.status === 401) router.replace('/login?redirect=/cart/checkout'); });
   }, [router]);
 
-  const t = cartTotals(lines);
+  const t = useCartTotals(lines);
 
   const saveDetails = (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,7 +71,7 @@ export default function CheckoutPage() {
         loadRazorpay(),
         api<CreateOrderResult>('/orders', {
           method: 'POST', auth: 'user',
-          body: JSON.stringify({ items: lines.map((l) => ({ bookId: l.bookId, quantity: 1 })), address: d }),
+          body: JSON.stringify({ items: lines.map((l) => ({ bookId: l.bookId, quantity: 1 })), address: d, couponCode: t.coupon?.code }),
         }),
       ]);
       if (!ok) throw new Error('Could not load the payment window. Check your internet connection.');

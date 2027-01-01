@@ -6,6 +6,7 @@ import { ArrowRight } from 'lucide-react';
 import { api } from '@/lib/api';
 import { Book, discountPct } from '@/store/useCart';
 import { BookCover } from './BookCover';
+import { OfferBanner } from './OfferBanner';
 
 /** Homepage strip of recommended books. Renders nothing until books exist. */
 export const BooksTeaser = () => {
@@ -18,6 +19,7 @@ export const BooksTeaser = () => {
   return (
     <section className="py-14 md:py-20 bg-[#EEF3FB]" id="books">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <OfferBanner className="mb-8" />
         <div className="flex items-end justify-between gap-4 mb-6">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.2em] text-gold mb-2">Book Store</p>

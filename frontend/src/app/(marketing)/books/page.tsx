@@ -8,6 +8,7 @@ import { CheckCircle2, FileText, Search, ShoppingCart } from 'lucide-react';
 import { api } from '@/lib/api';
 import { Book, useCart, discountPct, inr } from '@/store/useCart';
 import { BookCover } from '@/features/books/components/BookCover';
+import { OfferBanner } from '@/features/books/components/OfferBanner';
 
 const PROOF = [
   ['PYQ-first', 'every chapter opens with what UPSC has actually asked from it.'],
@@ -95,6 +96,8 @@ export default function BooksPage() {
     <div className="min-h-screen bg-[#EEF3FB] pt-28 md:pt-32 pb-20">
       <Toaster position="bottom-center" />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <OfferBanner className="mb-6" />
+
         {/* Brand positioning */}
         <section className="mb-10 rounded-3xl bg-navy text-white p-6 sm:p-10">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-gold mb-3">UPSC with Eshwar · Book Store · Edition 2027</p>

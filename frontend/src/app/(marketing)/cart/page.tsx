@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FileText, ShieldCheck, Trash2 } from 'lucide-react';
 import { warmUpApi } from '@/lib/api';
-import { useCart, cartTotals } from '@/store/useCart';
+import { useCart } from '@/store/useCart';
+import { useCartTotals } from '@/lib/offer';
 import { BookCover } from '@/features/books/components/BookCover';
 import { useUserAuth } from '@/store/useUserAuth';
 import { PriceSummary } from '@/features/books/components/PriceSummary';
@@ -17,7 +18,7 @@ export default function CartPage() {
 
   useEffect(() => { setMounted(true); warmUpApi(); useUserAuth.getState().getUserAuth(); }, []);
 
-  const t = cartTotals(lines);
+  const t = useCartTotals(lines);
   const proceed = () => {
     const loggedIn = !!localStorage.getItem('user_accessToken');
     router.push(loggedIn ? '/cart/checkout' : '/login?redirect=/cart/checkout');

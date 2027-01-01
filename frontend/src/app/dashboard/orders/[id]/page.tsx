@@ -77,6 +77,7 @@ function DigitalOrder({ o, placed }: { o: OrderDto; placed: boolean }) {
         <h2 className="font-bold text-navy mb-2">Payment summary</h2>
         <dl className="space-y-1.5">
           {o.items.map((it) => <div key={it.bookId} className="flex justify-between gap-3"><dt className="line-clamp-1">{it.title}</dt><dd>{inr(it.unitPrice)}</dd></div>)}
+          {o.subtotal > o.total && <div className="flex justify-between text-emerald-700"><dt>Coupon discount</dt><dd>− {inr(o.subtotal - o.total)}</dd></div>}
           <div className="flex justify-between border-t pt-2 font-bold"><dt>Total paid</dt><dd>{inr(o.total)}</dd></div>
         </dl>
         <p className="mt-2 text-xs text-slate-500">Paid online via Razorpay · Inclusive of all taxes</p>
@@ -179,6 +180,7 @@ export default function OrderDetailsPage({ params }: { params: Promise<{ id: str
           <dl className="space-y-1.5">
             <div className="flex justify-between"><dt>Items</dt><dd>{inr(o.subtotal)}</dd></div>
             <div className="flex justify-between"><dt>Delivery</dt><dd>{o.shippingFee ? inr(o.shippingFee) : 'FREE'}</dd></div>
+            {o.subtotal + o.shippingFee > o.total && <div className="flex justify-between text-emerald-700"><dt>Coupon discount</dt><dd>− {inr(o.subtotal + o.shippingFee - o.total)}</dd></div>}
             <div className="flex justify-between border-t pt-2 font-bold"><dt>Total paid</dt><dd>{inr(o.total)}</dd></div>
           </dl>
           <p className="mt-2 text-xs text-slate-500">Paid online via Razorpay</p>
